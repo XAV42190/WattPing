@@ -445,6 +445,44 @@
             }
         ];
 
+        // --- SAUVEGARDE PERSISTANTE (localStorage) ---
+        const ALERTS_STORAGE_KEY = 'chargealert_active_alerts';
+
+        function saveAlertsToStorage() {
+            try {
+                const activeIds = stations.filter(s => s.alertActive).map(s => s.id);
+                localStorage.setItem(ALERTS_STORAGE_KEY, JSON.stringify(activeIds));
+            } catch (e) {
+                console.warn('Impossible de sauvegarder les alertes:', e);
+            }
+        }
+
+        function loadAlertsFromStorage() {
+            try {
+                const saved = localStorage.getItem(ALERTS_STORAGE_KEY);
+                if (saved !== null) {
+                    const activeIds = JSON.parse(saved);
+                    stations.forEach(s => {
+                        s.alertActive = activeIds.includes(s.id);
+                    });
+                }
+            } catch (e) {
+                console.warn('Impossible de charger les alertes:', e);
+            }
+        }
+
+        function syncNotificationBellUI() {
+            const icon = document.getElementById('notif-perm-icon');
+            if (!icon || !('Notification' in window)) return;
+            if (Notification.permission === 'granted') {
+                icon.className = 'fa-solid fa-bell text-emerald-400';
+            } else if (Notification.permission === 'denied') {
+                icon.className = 'fa-regular fa-bell-slash text-rose-400';
+            } else {
+                icon.className = 'fa-regular fa-bell';
+            }
+        }
+
         // Calcul de la distance entre deux points GPS (formule de Haversine)
         function calculateDistance(lat1, lon1, lat2, lon2) {
             const R = 6371; // Rayon de la Terre en km
@@ -750,6 +788,7 @@
             if (!station) return;
 
             station.alertActive = !station.alertActive;
+            saveAlertsToStorage();
             if (station.alertActive) {
                 showToast('Alerte activée !', `Vous serez averti dès qu'une place se libère à « ${station.name} ».`, 'success');
             } else {
@@ -781,6 +820,7 @@
                 const first = stations[0];
                 first.available = 0;
                 first.alertActive = true;
+                saveAlertsToStorage();
                 renderApp();
                 showToast('Réinitialisation', `« ${first.name} » est repassée à 0 place (suivie). Cliquez à nouveau pour simuler sa libération.`, 'info');
                 return;
@@ -789,6 +829,11 @@
             target.available = Math.min(target.total, target.available + 1);
             const wasAlerted = target.alertActive;
             target.alertActive = false;
+            saveAlertsToStorage();
+
+            // Déclencher le son et la vibration
+            playAlertSound();
+            triggerVibration();
 
             renderApp();
             map.flyTo([target.lat, target.lng], 13);
@@ -805,7 +850,9 @@
             if ('Notification' in window && Notification.permission === 'granted') {
                 new Notification('ChargeAlert : Place libre !', {
                     body: `${target.name} (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
-                    icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV'
+                    icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
+                    vibrate: [200, 100, 200, 100, 300],
+                    requireInteraction: true
                 });
             }
         }
@@ -1026,6 +1073,8 @@
 
         // Lancement au chargement de la page
         window.onload = function() {
+            loadAlertsFromStorage();
+            syncNotificationBellUI();
             initPWA();
             initMap();
         };
