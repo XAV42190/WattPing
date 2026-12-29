@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChargeAlert — Bornes de recharge & Alertes en direct</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Police Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Leaflet.js CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        navy: {
+                            800: '#1e293b',
+                            900: '#0f172a',
+                            950: '#020617',
+                        },
+                        emerald: {
+                            500: '#10b981',
+                            600: '#059669',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        /* Personnalisation de la carte Leaflet */
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 10;
+            border-radius: 1rem;
+        }
+        .leaflet-popup-content-wrapper {
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15);
+            padding: 0;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 0;
+            width: 240px !important;
+        }
+        /* Animation pulse pour les alertes et la position utilisateur */
+        @keyframes soft-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.08); opacity: 0.85; }
+        }
+        .animate-soft-pulse {
+            animation: soft-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        /* Barre de défilement élégante pour la liste */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Animation des toasts */
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .toast-enter {
+            animation: slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- EN-TÊTE ÉPURÉ -->
+    <header class="bg-navy-900 text-white sticky top-0 z-40 shadow-lg border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Logo -->
+            <div class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center shadow-md shadow-emerald-500/20">
+                    <i class="fa-solid fa-bolt text-white text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight leading-none">Charge<span class="text-emerald-400">Alert</span></h1>
+                    <p class="text-[11px] text-slate-400 font-medium hidden sm:block">Bornes & alertes en temps réel</p>
+                </div>
+            </div>
+
+            <!-- Actions de droite -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Bouton Géolocalisation -->
+                <button id="btn-geolocate" onclick="requestGeolocation()" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition-all border border-slate-700 active:scale-95">
+                    <i class="fa-solid fa-location-crosshairs text-emerald-400" id="geo-icon"></i>
+                    <span class="hidden md:inline" id="geo-text">Auvergne (Défaut)</span>
+                </button>
+
+                <!-- Bouton Notifications Navigateur -->
+                <button id="btn-notif-perm" onclick="requestNotificationPermission()" title="Activer les notifications du navigateur" class="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-medium transition-all border border-slate-700 flex items-center gap-1.5">
+                    <i class="fa-regular fa-bell" id="notif-perm-icon"></i>
+                    <span class="hidden lg:inline">Alertes Push</span>
+                </button>
+
+                <!-- Compteur d'alertes actives -->
+                <button onclick="filterOnlyAlerts()" class="relative flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 text-xs sm:text-sm font-semibold transition-all">
+                    <i class="fa-solid fa-bell animate-soft-pulse" id="header-bell-icon"></i>
+                    <span>Alertes</span>
+                    <span id="active-alerts-count" class="ml-0.5 px-1.5 py-0.5 text-xs rounded-full bg-emerald-500 text-white font-bold leading-none min-w-[20px] text-center">0</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- BANDEAU SIMULATEUR EN DIRECT -->
+    <div class="bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-emerald-100">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2.5 text-xs sm:text-sm text-navy-800">
+                <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span>
+                <span><strong>Mode démonstration :</strong> Activez la cloche sur une borne complète (0 place) puis testez l'alerte.</span>
+            </div>
+            <button onclick="simulateFreeSpot()" class="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95">
+                <i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i>
+                Simuler une libération
+            </button>
+        </div>
+    </div>
+
+    <!-- CONTENU PRINCIPAL -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col gap-5">
+
+        <!-- BARRE DE FILTRES RAPIDES -->
+        <section class="bg-white p-3.5 sm:p-4 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <!-- Filtres de disponibilité -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button data-status="all" onclick="setStatusFilter('all')" class="status-pill px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-navy-900 text-white shadow-sm">
+                    Toutes
+                </button>
+                <button data-status="available" onclick="setStatusFilter('available')" class="status-pill px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700">
+                    <i class="fa-solid fa-circle-check text-emerald-500 mr-1"></i>Disponibles uniquement
+                </button>
+                <button data-status="full" onclick="setStatusFilter('full')" class="status-pill px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700">
+                    <i class="fa-solid fa-circle-xmark text-rose-500 mr-1"></i>Complètes (alerter)
+                </button>
+            </div>
+
+            <!-- Filtres prise & puissance -->
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                    <select id="filter-connector" onchange="applyFilters()" class="appearance-none bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-medium rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 cursor-pointer">
+                        <option value="all">Toutes les prises</option>
+                        <option value="Type 2">Type 2 (AC)</option>
+                        <option value="CCS">CCS Combo (DC)</option>
+                        <option value="CHAdeMO">CHAdeMO (DC)</option>
+                    </select>
+                    <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+
+                <div class="relative">
+                    <select id="filter-power" onchange="applyFilters()" class="appearance-none bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm font-medium rounded-xl pl-3 pr-8 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 cursor-pointer">
+                        <option value="0">Toute puissance</option>
+                        <option value="22">22 kW et +</option>
+                        <option value="50">50 kW et + (Rapide)</option>
+                        <option value="150">150 kW et + (Ultra)</option>
+                    </select>
+                    <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+
+                <!-- Toggle Vue Mobile -->
+                <div class="flex lg:hidden bg-slate-100 p-1 rounded-xl ml-auto">
+                    <button id="btn-view-list" onclick="switchMobileView('list')" class="px-3 py-1 rounded-lg text-xs font-semibold bg-white text-navy-900 shadow-sm">Liste</button>
+                    <button id="btn-view-map" onclick="switchMobileView('map')" class="px-3 py-1 rounded-lg text-xs font-semibold text-slate-600">Carte</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- GRILLE PRINCIPALE : LISTE & CARTE -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1 min-h-[580px]">
+            
+            <!-- COLONNE GAUCHE : LISTE DES STATIONS -->
+            <section id="list-section" class="lg:col-span-5 flex flex-col gap-3">
+                <div class="flex items-center justify-between px-1">
+                    <h2 class="text-sm font-bold text-navy-900 uppercase tracking-wider">
+                        Stations à proximité (<span id="stations-count">0</span>)
+                    </h2>
+                    <span class="text-xs text-slate-500 font-medium">Triées par distance</span>
+                </div>
+
+                <div id="stations-list" class="flex flex-col gap-3 overflow-y-auto custom-scrollbar lg:max-h-[620px] pr-1 pb-4">
+                    <!-- Les cartes de stations seront injectées ici par JS -->
+                </div>
+            </section>
+
+            <!-- COLONNE DROITE : CARTE INTERACTIVE LEAFLET -->
+            <section id="map-section" class="hidden lg:flex lg:col-span-7 flex-col bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80 min-h-[450px] lg:min-h-[620px] relative">
+                <div id="map"></div>
+                
+                <!-- Légende flottante -->
+                <div class="absolute bottom-5 left-5 z-[400] bg-white/95 backdrop-blur-sm px-3 py-2 rounded-xl shadow-md border border-slate-200/80 flex items-center gap-3 text-xs font-medium text-slate-700">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Libre
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span> Occupée
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-full bg-amber-500 ring-2 ring-amber-200 inline-block"></span> Suivie
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- CONTENEUR DE NOTIFICATIONS TOAST -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2.5 w-[calc(100%-2rem)] sm:w-96 pointer-events-none"></div>
+
+    <!-- SCRIPTS DE L'APPLICATION -->
+    <script>
+        // Position par défaut : Auvergne (Saint-Sauves-d'Auvergne / massif du Sancy)
+        let userPos = { lat: 45.6064, lng: 2.6872, label: "Saint-Sauves-d'Auvergne" };
+        let currentStatusFilter = 'all';
+        let onlyAlertsMode = false;
+        let map, userMarker, markersLayer;
+
+        // Base de données simulée de bornes autour de l'Auvergne
+        const stations = [
+            {
+                id: 'st-1',
+                name: 'Aire du Bourg — Saint-Sauves',
+                operator: 'ChargePoint Auvergne',
+                lat: 45.6085,
+                lng: 2.6910,
+                connectors: ['Type 2', 'CCS'],
+                power: 50,
+                price: '0,39 €/kWh',
+                available: 0,
+                total: 2,
+                alertActive: true // Pré-activé pour que l'utilisateur puisse tester le simulateur tout de suite
+            },
+            {
+                id: 'st-2',
+                name: 'Parking Thermal La Bourboule',
+                operator: 'Izivia',
+                lat: 45.5882,
+                lng: 2.7405,
+                connectors: ['Type 2'],
+                power: 22,
+                price: '0,32 €/kWh',
+                available: 2,
+                total: 4,
+                alertActive: false
+            },
+            {
+                id: 'st-3',
+                name: 'Superchargeur Sancy Express',
+                operator: 'Fastned',
+                lat: 45.5734,
+                lng: 2.8091,
+                connectors: ['CCS', 'CHAdeMO'],
+                power: 300,
+                price: '0,59 €/kWh',
+                available: 0,
+                total: 4,
+                alertActive: false
+            },
+            {
+                id: 'st-4',
+                name: 'Place du Marché — Tauves',
+                operator: 'SIEG 63',
+                lat: 45.5608,
+                lng: 2.6254,
+                connectors: ['Type 2'],
+                power: 22,
+                price: '0,28 €/kWh',
+                available: 1,
+                total: 2,
+                alertActive: false
+            },
+            {
+                id: 'st-5',
+                name: 'Hôtel des Volcans — Le Mont-Dore',
+                operator: 'Ionity',
+                lat: 45.5762,
+                lng: 2.8115,
+                connectors: ['CCS'],
+                power: 150,
+                price: '0,54 €/kWh',
+                available: 0,
+                total: 3,
+                alertActive: false
+            },
+            {
+                id: 'st-6',
+                name: 'Intermarché — Ussel / Route D922',
+                operator: 'PowerDot',
+                lat: 45.5521,
+                lng: 2.3189,
+                connectors: ['CCS', 'CHAdeMO', 'Type 2'],
+                power: 120,
+                price: '0,44 €/kWh',
+                available: 3,
+                total: 4,
+                alertActive: false
+            },
+            {
+                id: 'st-7',
+                name: 'Gare de Clermont-Ferrand (Relais)',
+                operator: 'TotalEnergies',
+                lat: 45.7791,
+                lng: 3.1006,
+                connectors: ['CCS', 'Type 2'],
+                power: 175,
+                price: '0,49 €/kWh',
+                available: 2,
+                total: 6,
+                alertActive: false
+            }
+        ];
+
+        // Calcul de distance en km (formule de Haversine)
+        function calculateDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // Initialisation de la carte Leaflet
+        function initMap() {
+            map = L.map('map', { zoomControl: true }).setView([userPos.lat, userPos.lng], 11);
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CARTO',
+                maxZoom: 19
+            }).addTo(map);
+
+            markersLayer = L.layerGroup().addTo(map);
+            updateUserMarker();
+            renderApp();
+        }
+
+        function updateUserMarker() {
+            if (userMarker) map.removeLayer(userMarker);
+            const userIcon = L.divIcon({
+                className: 'custom-user-marker',
+                html: `<div class="relative flex items-center justify-center w-6 h-6">
+                        <span class="absolute w-6 h-6 bg-blue-500/30 rounded-full animate-ping"></span>
+                        <span class="relative w-4 h-4 bg-blue-600 border-2 border-white rounded-full shadow-md"></span>
+                       </div>`,
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+            });
+            userMarker = L.marker([userPos.lat, userPos.lng], { icon: userIcon }).addTo(map)
+                .bindPopup(`<div class="p-3 text-center">
+                                <p class="font-bold text-navy-900 text-xs">Votre position</p>
+                                <p class="text-[11px] text-slate-500">${userPos.label}</p>
+                            </div>`);
+        }
+
+        // Géolocalisation réelle avec repli gracieux
+        function requestGeolocation() {
+            const geoIcon = document.getElementById('geo-icon');
+            const geoText = document.getElementById('geo-text');
+            geoIcon.className = 'fa-solid fa-spinner fa-spin text-emerald-400';
+
+            if (!navigator.geolocation) {
+                showToast('Géolocalisation non supportée', 'Position par défaut maintenue en Auvergne.', 'info');
+                geoIcon.className = 'fa-solid fa-location-crosshairs text-emerald-400';
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    userPos = {
+                        lat: position.coords.latitude,
+                        lng: position.coords.longitude,
+                        label: 'Position actuelle GPS'
+                    };
+                    geoIcon.className = 'fa-solid fa-location-crosshairs text-emerald-400';
+                    geoText.textContent = 'Ma position';
+                    updateUserMarker();
+                    map.flyTo([userPos.lat, userPos.lng], 12);
+                    renderApp();
+                    showToast('Position actualisée', 'Les bornes ont été triées autour de votre position GPS.', 'success');
+                },
+                () => {
+                    geoIcon.className = 'fa-solid fa-location-crosshairs text-amber-400';
+                    geoText.textContent = 'Auvergne (Défaut)';
+                    showToast('Accès GPS refusé', 'Utilisation de la position de repli : Saint-Sauves-d\'Auvergne.', 'info');
+                },
+                { timeout: 6000 }
+            );
+        }
+
+        // Gestion de la permission Notifications Web
+        function requestNotificationPermission() {
+            if (!('Notification' in window)) {
+                showToast('Non supporté', 'Votre navigateur ne supporte pas les notifications natives.', 'info');
+                return;
+            }
+            Notification.requestPermission().then(permission => {
+                const icon = document.getElementById('notif-perm-icon');
+                if (permission === 'granted') {
+                    icon.className = 'fa-solid fa-bell text-emerald-400';
+                    showToast('Alertes Push activées', 'Vous recevrez une notification système dès qu\'une borne se libère.', 'success');
+                } else {
+                    showToast('Permission refusée', 'Les alertes s\'afficheront directement dans l\'application.', 'info');
+                }
+            });
+        }
+
+        // Filtrage
+        function setStatusFilter(status) {
+            onlyAlertsMode = false;
+            currentStatusFilter = status;
+            document.querySelectorAll('.status-pill').forEach(btn => {
+                if (btn.dataset.status === status) {
+                    btn.className = 'status-pill px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-navy-900 text-white shadow-sm';
+                } else {
+                    btn.className = 'status-pill px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-slate-100 text-slate-700 hover:bg-slate-200';
+                }
+            });
+            applyFilters();
+        }
+
+        function filterOnlyAlerts() {
+            onlyAlertsMode = !onlyAlertsMode;
+            if (onlyAlertsMode) {
+                showToast('Filtre alertes actives', 'Affichage des bornes que vous surveillez actuellement.', 'info');
+            }
+            applyFilters();
+        }
+
+        function applyFilters() {
+            renderApp();
+        }
+
+        // Bascule mobile Liste / Carte
+        function switchMobileView(view) {
+            const listSec = document.getElementById('list-section');
+            const mapSec = document.getElementById('map-section');
+            const btnList = document.getElementById('btn-view-list');
+            const btnMap = document.getElementById('btn-view-map');
+
+            if (view === 'list') {
+                listSec.classList.remove('hidden');
+                mapSec.classList.add('hidden');
+                mapSec.classList.remove('flex');
+                btnList.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-navy-900 shadow-sm';
+                btnMap.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-600';
+            } else {
+                listSec.classList.add('hidden');
+                mapSec.classList.remove('hidden');
+                mapSec.classList.add('flex');
+                btnMap.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-navy-900 shadow-sm';
+                btnList.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-600';
+                setTimeout(() => map.invalidateSize(), 100);
+            }
+        }
+
+        // Activer / Désactiver une alerte sur une borne complète
+        function toggleAlert(stationId) {
+            const station = stations.find(s => s.id === stationId);
+            if (!station) return;
+
+            station.alertActive = !station.alertActive;
+            if (station.alertActive) {
+                showToast('Alerte activée !', `Vous serez averti dès qu'une place se libère à « ${station.name} ».`, 'success');
+            } else {
+                showToast('Alerte désactivée', `Suivi annulé pour « ${station.name} ».`, 'info');
+            }
+            renderApp();
+        }
+
+        // Centrer la carte sur une borne
+        function focusStation(lat, lng) {
+            if (window.innerWidth < 1024) {
+                switchMobileView('map');
+            }
+            map.flyTo([lat, lng], 14, { duration: 0.8 });
+        }
+
+        // Simuler une libération de place
+        function simulateFreeSpot() {
+            // Priorité aux bornes suivies qui sont complètes
+            let target = stations.find(s => s.alertActive && s.available === 0);
+            
+            // Sinon, prendre une borne complète au hasard
+            if (!target) {
+                target = stations.find(s => s.available === 0);
+            }
+
+            if (!target) {
+                // Si toutes les bornes ont des places libres, on en occupe une pour pouvoir re-simuler
+                const first = stations[0];
+                first.available = 0;
+                first.alertActive = true;
+                renderApp();
+                showToast('Réinitialisation', `« ${first.name} » est repassée à 0 place (suivie). Cliquez à nouveau pour simuler sa libération.`, 'info');
+                return;
+            }
+
+            target.available = Math.min(target.total, target.available + 1);
+            const wasAlerted = target.alertActive;
+            target.alertActive = false;
+
+            renderApp();
+            map.flyTo([target.lat, target.lng], 13);
+
+            // Notification Toast élégante avec bouton d'itinéraire
+            showToast(
+                wasAlerted ? '🔔 Place libérée sur votre borne !' : 'Place libérée à proximité',
+                `${target.name} dispose maintenant de ${target.available}/${target.total} place(s) libre(s).`,
+                'alert',
+                target
+            );
+
+            // Notification Navigateur si autorisée
+            if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification('ChargeAlert : Place libre !', {
+                    body: `${target.name} (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
+                    icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV'
+                });
+            }
+        }
+
+        // Rendu principal (Liste + Marqueurs Carte + Compteurs)
+        function renderApp() {
+            const connectorFilter = document.getElementById('filter-connector').value;
+            const minPower = parseInt(document.getElementById('filter-power').value, 10);
+
+            // Mettre à jour le compteur d'alertes actives dans l'en-tête
+            const activeAlertsCount = stations.filter(s => s.alertActive).length;
+            document.getElementById('active-alerts-count').textContent = activeAlertsCount;
+
+            // Calcul des distances & tri
+            const processed = stations.map(s => ({
+                ...s,
+                distance: calculateDistance(userPos.lat, userPos.lng, s.lat, s.lng)
+            })).sort((a, b) => a.distance - b.distance);
+
+            // Application des filtres
+            const filtered = processed.filter(s => {
+                if (onlyAlertsMode && !s.alertActive) return false;
+                if (currentStatusFilter === 'available' && s.available === 0) return false;
+                if (currentStatusFilter === 'full' && s.available > 0) return false;
+                if (connectorFilter !== 'all' && !s.connectors.includes(connectorFilter)) return false;
+                if (s.power < minPower) return false;
+                return true;
+            });
+
+            document.getElementById('stations-count').textContent = filtered.length;
+
+            // Rendu Liste
+            const listEl = document.getElementById('stations-list');
+            listEl.innerHTML = '';
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white rounded-2xl p-8 text-center border border-slate-200 border-dashed">
+                        <i class="fa-solid fa-plug-circle-xmark text-3xl text-slate-300 mb-3"></i>
+                        <p class="font-semibold text-navy-900">Aucune borne ne correspond</p>
+                        <p class="text-xs text-slate-500 mt-1">Essayez d'élargir vos filtres de prise ou de puissance.</p>
+                    </div>`;
+            }
+
+            // Nettoyage des marqueurs
+            markersLayer.clearLayers();
+
+            filtered.forEach(station => {
+                const isAvailable = station.available > 0;
+                const badgeClass = isAvailable
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+                const statusText = isAvailable
+                    ? `${station.available}/${station.total} libre${station.available > 1 ? 's' : ''}`
+                    : `0/${station.total} occupée`;
+
+                // Carte HTML
+                const card = document.createElement('article');
+                card.className = `bg-white rounded-2xl p-4 shadow-sm border transition-all hover:shadow-md cursor-pointer ${
+                    station.alertActive ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200/80'
+                }`;
+                card.onclick = (e) => {
+                    if (!e.target.closest('button') && !e.target.closest('a')) {
+                        focusStation(station.lat, station.lng);
+                    }
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2 mb-2.5">
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="font-bold text-navy-900 text-sm sm:text-base leading-tight">${station.name}</h3>
+                                ${station.alertActive ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold"><i class="fa-solid fa-bell"></i> Suivie</span>` : ''}
+                            </div>
+                            <p class="text-xs text-slate-500 font-medium mt-0.5">${station.operator} • <span class="text-navy-800 font-semibold">${station.distance.toFixed(1)} km</span></p>
+                        </div>
+                        <span class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
+                            ${statusText}
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5 mb-3.5">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            <i class="fa-solid fa-bolt text-emerald-500"></i> ${station.power} kW
+                        </span>
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            <i class="fa-solid fa-euro-sign text-slate-400"></i> ${station.price}
+                        </span>
+                        ${station.connectors.map(c => `<span class="px-2 py-1 rounded-lg bg-navy-900/5 text-navy-800 text-[11px] font-medium">${c}</span>`).join('')}
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                        ${!isAvailable ? `
+                            <button onclick="toggleAlert('${station.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+                                station.alertActive
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-sm'
+                                : 'bg-navy-900 hover:bg-navy-800 text-white shadow-sm'
+                            }">
+                                <i class="fa-${station.alertActive ? 'solid' : 'regular'} fa-bell"></i>
+                                ${station.alertActive ? 'Alerte active (annuler)' : "M'alerter quand libre"}
+                            </button>
+                        ` : `
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}" target="_blank" rel="noopener" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-sm transition-all active:scale-95">
+                                <i class="fa-solid fa-diamond-turn-right"></i>
+                                Lancer l'itinéraire
+                            </a>
+                        `}
+                        <button onclick="focusStation(${station.lat}, ${station.lng})" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all" title="Voir sur la carte">
+                            <i class="fa-solid fa-map-pin"></i>
+                        </button>
+                    </div>
+                `;
+                listEl.appendChild(card);
+
+                // Marqueur Carte Leaflet
+                const markerColor = station.alertActive ? 'bg-amber-500 ring-4 ring-amber-200' : (isAvailable ? 'bg-emerald-500' : 'bg-rose-500');
+                const customIcon = L.divIcon({
+                    className: 'custom-station-marker',
+                    html: `<div class="w-8 h-8 rounded-full ${markerColor} text-white flex items-center justify-center shadow-lg border-2 border-white font-bold text-xs transition-transform hover:scale-110">
+                            ${station.available}/${station.total}
+                           </div>`,
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 16]
+                });
+
+                const marker = L.marker([station.lat, station.lng], { icon: customIcon }).addTo(markersLayer);
+                marker.bindPopup(`
+                    <div class="p-3.5 font-sans">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${station.operator}</span>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isAvailable ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${statusText}</span>
+                        </div>
+                        <p class="font-bold text-navy-900 text-sm mb-1">${station.name}</p>
+                        <p class="text-xs text-slate-600 mb-3">${station.power} kW • ${station.price} • ${station.distance.toFixed(1)} km</p>
+                        ${!isAvailable ? `
+                            <button onclick="toggleAlert('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white ${station.alertActive ? 'bg-amber-500' : 'bg-navy-900'}">
+                                ${station.alertActive ? 'Suivi actif ✓' : "M'alerter quand libre"}
+                            </button>
+                        ` : `
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}" target="_blank" rel="noopener" class="block text-center w-full py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-500">
+                                Y aller maintenant
+                            </a>
+                        `}
+                    </div>
+                `);
+            });
+        }
+
+        // Système de Toast Élégant
+        function showToast(title, message, type = 'info', station = null) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast-enter pointer-events-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 flex flex-col gap-2.5';
+
+            let iconHtml = '<i class="fa-solid fa-circle-info text-blue-500 text-lg"></i>';
+            if (type === 'success') iconHtml = '<i class="fa-solid fa-circle-check text-emerald-500 text-lg"></i>';
+            if (type === 'alert') iconHtml = '<i class="fa-solid fa-bolt text-emerald-500 text-lg animate-bounce"></i>';
+
+            toast.innerHTML = `
+                <div class="flex items-start gap-3">
+                    <div class="shrink-0 mt-0.5">${iconHtml}</div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-navy-900 text-sm">${title}</p>
+                        <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">${message}</p>
+                    </div>
+                    <button onclick="this.closest('div.toast-enter').remove()" class="text-slate-400 hover:text-slate-600 text-xs">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                ${station ? `
+                    <a href="https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}" target="_blank" rel="noopener" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold text-center transition-all shadow-sm">
+                        <i class="fa-solid fa-diamond-turn-right mr-1"></i> Lancer l'itinéraire vers cette borne
+                    </a>
+                ` : ''}
+            `;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentElement) toast.remove();
+            }, type === 'alert' ? 9000 : 5000);
+        }
+
+        // Lancement au chargement de la page
+        window.onload = function() {
+            initMap();
+        };
+    </script>
+</body>
+</html>
