@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WhattPing — Bornes de recharge & Alertes en direct</title>
+    <title>ChargeAlert — Bornes de recharge & Alertes en direct</title>
 
     <!-- Métadonnées PWA pour Android & iPhone (iOS) -->
     <meta name="theme-color" content="#0f172a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="WhattPing">
+    <meta name="apple-mobile-web-app-title" content="ChargeAlert">
     <link rel="apple-touch-icon" href="https://placehold.co/180x180/10b981/ffffff?text=EV">
     <link rel="manifest" id="pwa-manifest">
     
@@ -1166,6 +1166,23 @@
                 } catch (e) {
                     console.warn('Service worker non enregistré:', e);
                 }
+            }
+        }
+
+        function handleInstallClick() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                deferredInstallPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        const installBtn = document.getElementById('btn-install-pwa');
+                        if (installBtn) installBtn.classList.add('hidden');
+                        showToast('Application installée', 'ChargeAlert a été ajouté à votre écran d\'accueil.', 'success');
+                    }
+                    deferredInstallPrompt = null;
+                });
+            } else {
+                const modal = document.getElementById('install-modal');
+                if (modal) modal.classList.remove('hidden');
             }
         }
 
