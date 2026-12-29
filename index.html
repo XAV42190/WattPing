@@ -4,6 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ChargeAlert — Bornes de recharge & Alertes en direct</title>
+
+    <!-- Métadonnées PWA pour Android & iPhone (iOS) -->
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ChargeAlert">
+    <link rel="apple-touch-icon" href="https://placehold.co/180x180/10b981/ffffff?text=EV">
+    <link rel="manifest" id="pwa-manifest">
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -139,6 +148,12 @@
                 <button id="btn-notif-perm" onclick="requestNotificationPermission()" title="Activer les notifications du navigateur" class="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-sm font-medium transition-all border border-slate-700 flex items-center gap-1.5">
                     <i class="fa-regular fa-bell" id="notif-perm-icon"></i>
                     <span class="hidden lg:inline">Alertes Push</span>
+                </button>
+
+                <!-- Bouton Installer l'application (Android & iOS) -->
+                <button id="btn-install-pwa" onclick="handleInstallClick()" title="Installer ChargeAlert sur votre téléphone" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm active:scale-95">
+                    <i class="fa-solid fa-download"></i>
+                    <span class="hidden sm:inline">Installer</span>
                 </button>
 
                 <!-- Compteur d'alertes actives -->
@@ -298,6 +313,46 @@
 
     <!-- CONTENEUR DE NOTIFICATIONS TOAST -->
     <div id="toast-container" class="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2.5 w-[calc(100%-2rem)] sm:w-96 pointer-events-none"></div>
+
+    <!-- MODALE GUIDE D'INSTALLATION (iOS & Navigateurs sans invite auto) -->
+    <div id="install-modal" class="hidden fixed inset-0 z-[10000] bg-navy-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full overflow-hidden nav-panel-enter">
+            <div class="bg-navy-900 text-white p-5 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500 flex items-center justify-center shadow-md">
+                        <i class="fa-solid fa-mobile-screen-button text-white text-lg"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-base leading-tight">Installer ChargeAlert</h3>
+                        <p class="text-xs text-slate-400">Sur Android ou iPhone</p>
+                    </div>
+                </div>
+                <button onclick="closeInstallModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition-colors">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="p-5 flex flex-col gap-4 text-sm text-slate-700">
+                <div id="install-ios-instructions" class="flex flex-col gap-3">
+                    <p class="text-xs font-bold uppercase tracking-wider text-emerald-600">Sur iPhone / iPad (Safari)</p>
+                    <div class="flex items-start gap-3">
+                        <span class="shrink-0 w-6 h-6 rounded-full bg-navy-900 text-white text-xs font-bold flex items-center justify-center">1</span>
+                        <p class="leading-snug">Appuyez sur le bouton <strong>Partager</strong> <i class="fa-solid fa-arrow-up-from-bracket text-sky-600 mx-0.5"></i> en bas de l'écran Safari.</p>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="shrink-0 w-6 h-6 rounded-full bg-navy-900 text-white text-xs font-bold flex items-center justify-center">2</span>
+                        <p class="leading-snug">Faites défiler et choisissez <strong>« Sur l'écran d'accueil »</strong> <i class="fa-regular fa-square-plus text-slate-600 mx-0.5"></i> puis appuyez sur <strong>Ajouter</strong>.</p>
+                    </div>
+                </div>
+                <div id="install-android-instructions" class="flex flex-col gap-2 pt-3 border-t border-slate-100">
+                    <p class="text-xs font-bold uppercase tracking-wider text-emerald-600">Sur Android (Chrome)</p>
+                    <p class="text-xs leading-relaxed text-slate-600">Appuyez sur le menu <strong>⋮</strong> en haut à droite du navigateur, puis sur <strong>« Ajouter à l'écran d'accueil »</strong> ou <strong>« Installer l'application »</strong>.</p>
+                </div>
+                <button onclick="closeInstallModal()" class="w-full py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold transition-all active:scale-95">
+                    C'est compris
+                </button>
+            </div>
+        </div>
+    </div>
 
     <!-- SCRIPTS DE L'APPLICATION -->
     <script>
@@ -935,8 +990,84 @@
 
         // Lancement au chargement de la page
         window.onload = function() {
+            initPWA();
             initMap();
         };
+
+        // --- GESTION PWA (Installation Android & iPhone) ---
+        let deferredInstallPrompt = null;
+
+        function initPWA() {
+            // 1. Génération dynamique du manifest.json pour rester en fichier unique
+            try {
+                const manifestData = {
+                    name: "ChargeAlert — Bornes de recharge & Alertes",
+                    short_name: "ChargeAlert",
+                    description: "Trouvez les bornes de recharge les plus proches et recevez une alerte dès qu'une place se libère.",
+                    start_url: "./",
+                    display: "standalone",
+                    background_color: "#0f172a",
+                    theme_color: "#0f172a",
+                    orientation: "portrait",
+                    icons: [
+                        {
+                            src: "https://placehold.co/192x192/10b981/ffffff?text=EV",
+                            sizes: "192x192",
+                            type: "image/png"
+                        },
+                        {
+                            src: "https://placehold.co/512x512/10b981/ffffff?text=EV",
+                            sizes: "512x512",
+                            type: "image/png"
+                        }
+                    ]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwa-manifest');
+                if (manifestLink) manifestLink.setAttribute('href', manifestUrl);
+            } catch (e) {
+                console.warn('Impossible de générer le manifeste PWA:', e);
+            }
+
+            // 2. Masquer le bouton Installer si l'app est déjà lancée en mode installé (standalone)
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            if (isStandalone) {
+                const installBtn = document.getElementById('btn-install-pwa');
+                if (installBtn) installBtn.classList.add('hidden');
+            }
+
+            // 3. Intercepter l'invite native d'installation sur Android / Chrome / Edge
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+            });
+
+            // 4. Confirmer l'installation réussie
+            window.addEventListener('appinstalled', () => {
+                deferredInstallPrompt = null;
+                const installBtn = document.getElementById('btn-install-pwa');
+                if (installBtn) installBtn.classList.add('hidden');
+                showToast('Application installée !', 'ChargeAlert est maintenant disponible sur votre écran d\'accueil.', 'success');
+            });
+        }
+
+        function handleInstallClick() {
+            if (deferredInstallPrompt) {
+                // Invite native Android / Chrome
+                deferredInstallPrompt.prompt();
+                deferredInstallPrompt.userChoice.then(() => {
+                    deferredInstallPrompt = null;
+                });
+            } else {
+                // Guide manuel pour iPhone (Safari) ou navigateurs sans invite automatique
+                document.getElementById('install-modal').classList.remove('hidden');
+            }
+        }
+
+        function closeInstallModal() {
+            document.getElementById('install-modal').classList.add('hidden');
+        }
     </script>
 </body>
 </html>
