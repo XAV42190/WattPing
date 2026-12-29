@@ -58,7 +58,6 @@
             background-color: #f8fafc;
             color: #0f172a;
         }
-        /* Personnalisation de la carte Leaflet */
         #map {
             height: 100%;
             width: 100%;
@@ -75,7 +74,6 @@
             margin: 0;
             width: 240px !important;
         }
-        /* Animation pulse pour les alertes et la position utilisateur */
         @keyframes soft-pulse {
             0%, 100% { transform: scale(1); opacity: 1; }
             50% { transform: scale(1.08); opacity: 0.85; }
@@ -83,7 +81,6 @@
         .animate-soft-pulse {
             animation: soft-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
         }
-        /* Barre de défilement élégante pour la liste */
         .custom-scrollbar::-webkit-scrollbar {
             width: 6px;
         }
@@ -98,7 +95,6 @@
         .custom-scrollbar::-webkit-scrollbar-thumb:hover {
             background: #94a3b8;
         }
-        /* Animation des toasts */
         @keyframes slideInRight {
             from { transform: translateX(100%); opacity: 0; }
             to { transform: translateX(0); opacity: 1; }
@@ -106,11 +102,9 @@
         .toast-enter {
             animation: slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
-        /* Style propre et doux pour les tuiles OpenStreetMap */
         .leaflet-tile-pane {
             filter: saturate(0.88) brightness(1.02) contrast(0.98);
         }
-        /* Animation du panneau de guidage */
         @keyframes slideUpNav {
             from { transform: translateY(16px); opacity: 0; }
             to { transform: translateY(0); opacity: 1; }
@@ -132,7 +126,7 @@
                 </div>
                 <div>
                     <h1 class="text-lg font-bold tracking-tight leading-none">Charge<span class="text-emerald-400">Alert</span></h1>
-                    <p class="text-[11px] text-slate-400 font-medium hidden sm:block">Bornes & alertes en temps réel</p>
+                    <p class="text-[11px] text-slate-400 font-medium hidden sm:block">Bornes réelles IRVE & alertes</p>
                 </div>
             </div>
 
@@ -166,17 +160,23 @@
         </div>
     </header>
 
-    <!-- BANDEAU SIMULATEUR EN DIRECT -->
+    <!-- BANDEAU INFO API IRVE & SIMULATEUR -->
     <div class="bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-emerald-100">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 text-xs sm:text-sm text-navy-800">
-                <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping"></span>
-                <span><strong>Mode démonstration :</strong> Activez la cloche sur une borne complète (0 place) puis testez l'alerte.</span>
+                <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" id="api-status-dot"></span>
+                <span id="api-status-text"><strong>Données réelles :</strong> Bornes chargées via l'API publique IRVE (data.gouv.fr).</span>
             </div>
-            <button onclick="simulateFreeSpot()" class="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95">
-                <i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i>
-                Simuler une libération
-            </button>
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+                <button onclick="fetchRealStations(userPos.lat, userPos.lng, 25)" class="flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-navy-900 border border-slate-200 text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95">
+                    <i class="fa-solid fa-rotate text-emerald-600"></i>
+                    Actualiser
+                </button>
+                <button onclick="simulateFreeSpot()" class="flex-1 sm:flex-none shrink-0 inline-flex items-center justify-center gap-2 px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all active:scale-95">
+                    <i class="fa-solid fa-wand-magic-sparkles text-emerald-400"></i>
+                    Tester une alerte
+                </button>
+            </div>
         </div>
     </div>
 
@@ -249,9 +249,8 @@
             <section id="map-section" class="hidden lg:flex lg:col-span-7 flex-col bg-white p-2 rounded-2xl shadow-sm border border-slate-200/80 min-h-[450px] lg:min-h-[620px] relative">
                 <div id="map"></div>
                 
-                <!-- PANNEAU DE GUIDAGE FLOTTANT (Masqué par défaut) -->
+                <!-- PANNEAU DE GUIDAGE FLOTTANT -->
                 <div id="navigation-panel" class="hidden absolute top-4 right-4 z-[500] w-[calc(100%-2rem)] sm:w-80 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden nav-panel-enter flex flex-col max-h-[calc(100%-2.5rem)]">
-                    <!-- En-tête du guidage -->
                     <div class="bg-navy-900 text-white p-3.5 flex items-start justify-between gap-2">
                         <div class="min-w-0">
                             <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400">
@@ -269,7 +268,6 @@
                         </button>
                     </div>
 
-                    <!-- Raccourcis Applications Externes (Google Maps, Waze, Apple Plans) -->
                     <div class="p-2.5 bg-slate-50 border-b border-slate-200/80 grid grid-cols-3 gap-1.5">
                         <a id="nav-link-gmaps" href="#" target="_blank" rel="noopener" class="flex flex-col items-center justify-center gap-1 py-1.5 px-1 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 text-[10px] font-bold text-navy-900 transition-colors shadow-sm">
                             <i class="fa-solid fa-map-location-dot text-emerald-600 text-sm"></i>
@@ -285,12 +283,9 @@
                         </a>
                     </div>
 
-                    <!-- Étapes Turn-by-Turn -->
                     <div class="p-3 overflow-y-auto custom-scrollbar flex-1">
                         <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Étapes de l'itinéraire</p>
-                        <ol id="nav-steps-list" class="flex flex-col gap-2 text-xs text-slate-700">
-                            <!-- Injecté dynamiquement -->
-                        </ol>
+                        <ol id="nav-steps-list" class="flex flex-col gap-2 text-xs text-slate-700"></ol>
                     </div>
                 </div>
 
@@ -314,7 +309,7 @@
     <!-- CONTENEUR DE NOTIFICATIONS TOAST -->
     <div id="toast-container" class="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2.5 w-[calc(100%-2rem)] sm:w-96 pointer-events-none"></div>
 
-    <!-- MODALE GUIDE D'INSTALLATION (iOS & Navigateurs sans invite auto) -->
+    <!-- MODALE GUIDE D'INSTALLATION (iOS & Android) -->
     <div id="install-modal" class="hidden fixed inset-0 z-[10000] bg-navy-950/60 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full overflow-hidden nav-panel-enter">
             <div class="bg-navy-900 text-white p-5 flex items-center justify-between">
@@ -356,17 +351,17 @@
 
     <!-- SCRIPTS DE L'APPLICATION -->
     <script>
-        // Position par défaut : Auvergne (Saint-Sauves-d'Auvergne / massif du Sancy)
+        // Position par défaut : Auvergne (Saint-Sauves-d'Auvergne)
         let userPos = { lat: 45.605, lng: 2.688, label: "Saint-Sauves-d'Auvergne" };
         let currentStatusFilter = 'all';
         let onlyAlertsMode = false;
         let map, userMarker, markersLayer, routeLayer;
         let activeRouteStationId = null;
 
-        // Base de données simulée de bornes autour de l'Auvergne
-        const stations = [
+        // Tableau de stations (alimenté dynamiquement par l'API IRVE data.gouv.fr)
+        let stations = [
             {
-                id: 'st-1',
+                id: 'st-fallback-1',
                 name: 'Aire du Bourg — Saint-Sauves',
                 operator: 'ChargePoint Auvergne',
                 lat: 45.6085,
@@ -375,71 +370,6 @@
                 power: 50,
                 price: '0,39 €/kWh',
                 available: 0,
-                total: 2,
-                alertActive: true // Pré-activé pour que l'utilisateur puisse tester le simulateur tout de suite
-            },
-            {
-                id: 'st-2',
-                name: 'Parking Thermal La Bourboule',
-                operator: 'Izivia',
-                lat: 45.5882,
-                lng: 2.7405,
-                connectors: ['Type 2'],
-                power: 22,
-                price: '0,32 €/kWh',
-                available: 2,
-                total: 4,
-                alertActive: false
-            },
-            {
-                id: 'st-3',
-                name: 'Superchargeur Sancy Express',
-                operator: 'Fastned',
-                lat: 45.5734,
-                lng: 2.8091,
-                connectors: ['CCS', 'CHAdeMO'],
-                power: 300,
-                price: '0,59 €/kWh',
-                available: 0,
-                total: 4,
-                alertActive: false
-            },
-            {
-                id: 'st-4',
-                name: 'Place du Marché — Tauves',
-                operator: 'SIEG 63',
-                lat: 45.5608,
-                lng: 2.6254,
-                connectors: ['Type 2'],
-                power: 22,
-                price: '0,28 €/kWh',
-                available: 1,
-                total: 2,
-                alertActive: false
-            },
-            {
-                id: 'st-5',
-                name: 'Hôtel des Volcans — Le Mont-Dore',
-                operator: 'Ionity',
-                lat: 45.5762,
-                lng: 2.8115,
-                connectors: ['CCS'],
-                power: 150,
-                price: '0,54 €/kWh',
-                available: 0,
-                total: 3,
-                alertActive: false
-            },
-            {
-                id: 'st-6',
-                name: 'Intermarché — Ussel / Route D922',
-                operator: 'PowerDot',
-                lat: 45.5480,
-                lng: 2.3105,
-                connectors: ['Type 2', 'CCS'],
-                power: 60,
-                price: '0,44 €/kWh',
-                available: 2,
                 total: 2,
                 alertActive: false
             }
@@ -471,6 +401,95 @@
             }
         }
 
+        function getSavedAlertIds() {
+            try {
+                const saved = localStorage.getItem(ALERTS_STORAGE_KEY);
+                return saved ? JSON.parse(saved) : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        // --- API PUBLIQUE IRVE (data.gouv.fr / OpenDataSoft) ---
+        async function fetchRealStations(lat, lng, radiusKm = 25) {
+            const radiusMeters = radiusKm * 1000;
+            const statusTextEl = document.getElementById('api-status-text');
+            const url = `https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records?limit=40&where=within_distance(geo_point_borne%2C%20geom%27POINT(${lng}%20${lat})%27%2C%20${radiusMeters}m)`;
+
+            try {
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Recherche des vraies bornes dans un rayon de ${radiusKm} km...`;
+                }
+
+                const response = await fetch(url);
+                if (!response.ok) throw new Error(`Erreur API IRVE (${response.status})`);
+                const data = await response.json();
+
+                if (!data.results || data.results.length === 0) {
+                    if (statusTextEl) {
+                        statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
+                    }
+                    showToast('Aucune borne trouvée', `Aucune borne IRVE recensée dans un rayon de ${radiusKm} km.`, 'info');
+                    return;
+                }
+
+                const savedAlertIds = getSavedAlertIds();
+
+                // Transformation des données IRVE au format ChargeAlert
+                stations = data.results.map((item, index) => {
+                    const id = item.id_pdc_itinerance || item.id_station_itinerance || `irve-${index}`;
+                    const bLat = item.geo_point_borne ? item.geo_point_borne.lat : lat;
+                    const bLng = item.geo_point_borne ? item.geo_point_borne.lon : lng;
+
+                    // Extraction des types de prises
+                    const connectors = [];
+                    if (item.prise_type_2 === 'true' || item.prise_type_2 === true) connectors.push('Type 2');
+                    if (item.prise_type_combo_ccs === 'true' || item.prise_type_combo_ccs === true) connectors.push('CCS');
+                    if (item.prise_type_chademo === 'true' || item.prise_type_chademo === true) connectors.push('CHAdeMO');
+                    if (item.prise_type_ef === 'true' || item.prise_type_ef === true) connectors.push('Domestique');
+                    if (connectors.length === 0) connectors.push('Type 2');
+
+                    const totalPoints = parseInt(item.nbre_pdc, 10) || 1;
+                    const powerKw = Math.round(parseFloat(item.puissance_nominale) || 22);
+                    const priceLabel = item.tarification
+                        ? (item.tarification.length > 18 ? item.tarification.substring(0, 18) + '…' : item.tarification)
+                        : 'Selon opérateur';
+
+                    return {
+                        id: id,
+                        name: item.nom_station || 'Borne de recharge',
+                        operator: item.nom_operateur || item.nom_enseigne || 'Opérateur local',
+                        lat: bLat,
+                        lng: bLng,
+                        connectors: connectors,
+                        power: powerKw,
+                        price: priceLabel,
+                        total: totalPoints,
+                        // Note : L'API publique IRVE ne publie pas l'occupation temps réel en continu.
+                        // On affiche par défaut les bornes comme disponibles.
+                        available: totalPoints,
+                        alertActive: savedAlertIds.includes(id),
+                        isRealData: true
+                    };
+                });
+
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<strong>Données réelles :</strong> ${stations.length} bornes IRVE chargées (statut temps réel non fourni par l'API publique).`;
+                }
+
+                renderApp();
+                showToast('Bornes réelles chargées', `${stations.length} bornes trouvées autour de votre position via data.gouv.fr.`, 'success');
+
+            } catch (error) {
+                console.error('Erreur lors du chargement des bornes IRVE:', error);
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<strong>Mode hors-ligne :</strong> Impossible de joindre l'API IRVE.`;
+                }
+                showToast('Erreur réseau', "Impossible de joindre l'API publique des bornes.", 'info');
+                renderApp();
+            }
+        }
+
         function syncNotificationBellUI() {
             const icon = document.getElementById('notif-perm-icon');
             if (!icon || !('Notification' in window)) return;
@@ -483,9 +502,9 @@
             }
         }
 
-        // Calcul de la distance entre deux points GPS (formule de Haversine)
+        // Calcul de la distance (formule de Haversine)
         function calculateDistance(lat1, lon1, lat2, lon2) {
-            const R = 6371; // Rayon de la Terre en km
+            const R = 6371;
             const dLat = (lat2 - lat1) * Math.PI / 180;
             const dLon = (lon2 - lon1) * Math.PI / 180;
             const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -513,11 +532,12 @@
             userMarker.bindPopup(`<div class="p-3 text-center"><p class="font-bold text-navy-900 text-xs">Votre position</p><p class="text-[11px] text-slate-500">${userPos.label}</p></div>`);
         }
 
-        // Géolocalisation GPS réelle (à jour, sans cache)
+        // Géolocalisation GPS réelle (à jour, sans cache) + chargement des vraies bornes
         function requestGeolocation(isSilent = false) {
             const geoIcon = document.getElementById('geo-icon');
             const geoText = document.getElementById('geo-text');
             if (!navigator.geolocation) {
+                fetchRealStations(userPos.lat, userPos.lng, 25);
                 if (!isSilent) {
                     showToast('Géolocalisation indisponible', 'Votre navigateur ne supporte pas la géolocalisation.', 'info');
                 }
@@ -535,20 +555,18 @@
                     if (geoText) geoText.textContent = 'Ma position';
                     updateUserMarker();
                     if (map) map.flyTo([userPos.lat, userPos.lng], 12);
-                    renderApp();
-                    if (!isSilent) {
-                        showToast('Position mise à jour', 'Les bornes sont maintenant triées autour de votre position GPS.', 'success');
-                    }
+                    fetchRealStations(userPos.lat, userPos.lng, 25);
                 },
                 () => {
                     if (geoIcon) geoIcon.className = 'fa-solid fa-location-crosshairs text-emerald-400';
+                    fetchRealStations(userPos.lat, userPos.lng, 25);
                     if (!isSilent) {
-                        showToast('Accès GPS refusé', "Impossible d'accéder à votre position. Position par défaut conservée.", 'info');
+                        showToast('Accès GPS refusé', "Position par défaut conservée (Auvergne).", 'info');
                     }
                 },
                 {
                     enableHighAccuracy: true,
-                    maximumAge: 0, // Interdit l'utilisation d'une ancienne position en cache
+                    maximumAge: 0,
                     timeout: 10000
                 }
             );
@@ -572,7 +590,6 @@
             });
         }
 
-        // Filtres de disponibilité
         function setStatusFilter(status) {
             currentStatusFilter = status;
             onlyAlertsMode = false;
@@ -586,7 +603,6 @@
             renderApp();
         }
 
-        // Filtrer uniquement les bornes suivies
         function filterOnlyAlerts() {
             onlyAlertsMode = !onlyAlertsMode;
             if (onlyAlertsMode) {
@@ -595,12 +611,10 @@
             renderApp();
         }
 
-        // Appliquer les filtres de prise / puissance
         function applyFilters() {
             renderApp();
         }
 
-        // Bascule Liste / Carte sur mobile
         function switchMobileView(view) {
             const listSection = document.getElementById('list-section');
             const mapSection = document.getElementById('map-section');
@@ -623,7 +637,6 @@
             }
         }
 
-        // Initialisation de la carte Leaflet avec OpenStreetMap (gratuit, sans clé API)
         function initMap() {
             map = L.map('map', { zoomControl: true }).setView([userPos.lat, userPos.lng], 11);
 
@@ -638,7 +651,6 @@
             renderApp();
         }
 
-        // Formatage des instructions de navigation OSRM en français
         function formatStepInstruction(step) {
             const maneuver = step.maneuver || {};
             const type = maneuver.type || '';
@@ -670,7 +682,6 @@
             return `Poursuivre ${dir}${name}`.trim();
         }
 
-        // Icône associée à chaque manœuvre
         function getStepIcon(step) {
             const type = (step.maneuver && step.maneuver.type) || '';
             const mod = (step.maneuver && step.maneuver.modifier) || '';
@@ -682,31 +693,26 @@
             return 'fa-arrow-up text-slate-500';
         }
 
-        // Effacer l'itinéraire et fermer le panneau
         function clearRoute() {
             if (routeLayer) routeLayer.clearLayers();
             activeRouteStationId = null;
             document.getElementById('navigation-panel').classList.add('hidden');
         }
 
-        // Calculer et afficher l'itinéraire vers une borne via OSRM
         async function startGuidance(stationId) {
             const station = stations.find(s => s.id === stationId);
             if (!station) return;
 
             activeRouteStationId = station.id;
 
-            // Basculer sur la carte si on est sur mobile
             if (window.innerWidth < 1024) {
                 switchMobileView('map');
             }
 
-            // Mettre à jour les liens externes
             document.getElementById('nav-link-gmaps').href = `https://www.google.com/maps/dir/?api=1&destination=${station.lat},${station.lng}`;
             document.getElementById('nav-link-waze').href = `https://waze.com/ul?ll=${station.lat},${station.lng}&navigate=yes`;
             document.getElementById('nav-link-apple').href = `https://maps.apple.com/?daddr=${station.lat},${station.lng}`;
 
-            // Afficher le panneau en état de chargement
             const panel = document.getElementById('navigation-panel');
             panel.classList.remove('hidden');
             document.getElementById('nav-dest-name').textContent = station.name;
@@ -733,462 +739,7 @@
                 document.getElementById('nav-distance').textContent = `${distKm} km`;
                 document.getElementById('nav-duration').textContent = `${durMin} min`;
 
-                // Tracer l'itinéraire GeoJSON sur la carte
                 const geoJsonLine = L.geoJSON(route.geometry, {
                     style: {
                         color: '#059669',
-                        weight: 6,
-                        opacity: 0.9,
-                        lineCap: 'round',
-                        lineJoin: 'round'
-                    }
-                }).addTo(routeLayer);
-
-                map.fitBounds(geoJsonLine.getBounds(), { padding: [50, 50], maxZoom: 15 });
-
-                // Afficher les étapes Turn-by-Turn
-                const steps = (route.legs && route.legs[0] && route.legs[0].steps) || [];
-                stepsList.innerHTML = '';
-                steps.forEach(step => {
-                    const stepDist = step.distance >= 1000
-                        ? `${(step.distance / 1000).toFixed(1)} km`
-                        : `${Math.round(step.distance)} m`;
-                    const li = document.createElement('li');
-                    li.className = 'flex items-start gap-2.5 pb-2 border-b border-slate-100 last:border-0';
-                    li.innerHTML = `
-                        <span class="shrink-0 w-5 h-5 rounded-md bg-slate-100 flex items-center justify-center mt-0.5 text-[10px]">
-                            <i class="fa-solid ${getStepIcon(step)}"></i>
-                        </span>
-                        <div class="flex-1 min-w-0 leading-snug">
-                            <p class="text-navy-900">${formatStepInstruction(step)}</p>
-                            ${step.distance > 0 ? `<p class="text-[10px] text-slate-400 font-semibold mt-0.5">${stepDist}</p>` : ''}
-                        </div>
-                    `;
-                    stepsList.appendChild(li);
-                });
-
-            } catch (err) {
-                // Repli gracieux : ligne droite + estimation temps/distance
-                const fallbackDist = calculateDistance(userPos.lat, userPos.lng, station.lat, station.lng);
-                const estMinutes = Math.max(1, Math.round((fallbackDist / 50) * 60));
-
-                document.getElementById('nav-distance').textContent = `~${fallbackDist.toFixed(1)} km`;
-                document.getElementById('nav-duration').textContent = `~${estMinutes} min`;
-
-                const polyline = L.polyline([[userPos.lat, userPos.lng], [station.lat, station.lng]], {
-                    color: '#059669',
-                    weight: 4,
-                    dashArray: '8, 8',
-                    opacity: 0.85
-                }).addTo(routeLayer);
-
-                map.fitBounds(polyline.getBounds(), { padding: [50, 50], maxZoom: 14 });
-
-                stepsList.innerHTML = `
-                    <li class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">
-                        <i class="fa-solid fa-triangle-exclamation mr-1"></i>
-                        Le calcul routier détaillé est momentanément indisponible. L'itinéraire à vol d'oiseau est affiché. Utilisez <strong>Google Maps</strong>, <strong>Waze</strong> ou <strong>Apple Plans</strong> ci-dessus pour le guidage GPS complet.
-                    </li>
-                `;
-            }
-        }
-
-        // Activer / Désactiver une alerte sur une borne complète
-        function toggleAlert(stationId) {
-            const station = stations.find(s => s.id === stationId);
-            if (!station) return;
-
-            station.alertActive = !station.alertActive;
-            saveAlertsToStorage();
-            if (station.alertActive) {
-                showToast('Alerte activée !', `Vous serez averti dès qu'une place se libère à « ${station.name} ».`, 'success');
-            } else {
-                showToast('Alerte désactivée', `Suivi annulé pour « ${station.name} ».`, 'info');
-            }
-            renderApp();
-        }
-
-        // Centrer la carte sur une borne
-        function focusStation(lat, lng) {
-            if (window.innerWidth < 1024) {
-                switchMobileView('map');
-            }
-            map.flyTo([lat, lng], 14, { duration: 0.8 });
-        }
-
-        // Simuler une libération de place
-        function simulateFreeSpot() {
-            // Priorité aux bornes suivies qui sont complètes
-            let target = stations.find(s => s.alertActive && s.available === 0);
-            
-            // Sinon, prendre une borne complète au hasard
-            if (!target) {
-                target = stations.find(s => s.available === 0);
-            }
-
-            if (!target) {
-                // Si toutes les bornes ont des places libres, on en occupe une pour pouvoir re-simuler
-                const first = stations[0];
-                first.available = 0;
-                first.alertActive = true;
-                saveAlertsToStorage();
-                renderApp();
-                showToast('Réinitialisation', `« ${first.name} » est repassée à 0 place (suivie). Cliquez à nouveau pour simuler sa libération.`, 'info');
-                return;
-            }
-
-            target.available = Math.min(target.total, target.available + 1);
-            const wasAlerted = target.alertActive;
-            target.alertActive = false;
-            saveAlertsToStorage();
-
-            // Déclencher le son et la vibration
-            playAlertSound();
-            triggerVibration();
-
-            // Notification Navigateur si autorisée (avec vibration fiable sur Android)
-            if ('Notification' in window && Notification.permission === 'granted') {
-                const notifOptions = {
-                    body: `${target.name} (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
-                    icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
-                    vibrate: [300, 100, 300, 100, 500],
-                    requireInteraction: true,
-                    tag: 'chargealert-free-' + target.id,
-                    renotify: true
-                };
-                if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-                    navigator.serviceWorker.ready.then(reg => {
-                        reg.showNotification('ChargeAlert : Place libre !', notifOptions);
-                    }).catch(() => {
-                        new Notification('ChargeAlert : Place libre !', notifOptions);
-                    });
-                } else {
-                    new Notification('ChargeAlert : Place libre !', notifOptions);
-                }
-            }
-        }
-
-        // Rendu principal (Liste + Marqueurs Carte + Compteurs)
-        function playAlertSound() {
-            try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                const ctx = new AudioCtx();
-                const now = ctx.currentTime;
-
-                // Double bip agréable (style notification EV)
-                const notes = [880, 1174.66]; // La5 -> Ré6
-                notes.forEach((freq, i) => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.type = 'sine';
-                    osc.frequency.setValueAtTime(freq, now + i * 0.16);
-                    gain.gain.setValueAtTime(0.001, now + i * 0.16);
-                    gain.gain.exponentialRampToValueAtTime(0.25, now + i * 0.16 + 0.02);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.28);
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.start(now + i * 0.16);
-                    osc.stop(now + i * 0.16 + 0.3);
-                });
-            } catch (e) {
-                console.warn('Audio non disponible:', e);
-            }
-        }
-
-        function triggerVibration() {
-            try {
-                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-                    // Annule une éventuelle vibration en cours puis lance le nouveau motif
-                    navigator.vibrate(0);
-                    const started = navigator.vibrate([300, 100, 300, 100, 500]);
-                    if (!started) {
-                        console.warn('La vibration a été bloquée par le navigateur ou le mode silencieux.');
-                    }
-                }
-            } catch (e) {
-                console.warn('Erreur de vibration:', e);
-            }
-        }
-
-        // Rendu principal (Liste + Marqueurs Carte + Compteurs)
-        function renderApp() {
-            const connectorFilter = document.getElementById('filter-connector').value;
-            const powerFilter = parseInt(document.getElementById('filter-power').value, 10) || 0;
-
-            // Calcul des distances & tri
-            const sorted = stations
-                .map(s => ({
-                    ...s,
-                    distance: calculateDistance(userPos.lat, userPos.lng, s.lat, s.lng)
-                }))
-                .sort((a, b) => a.distance - b.distance);
-
-            // Application des filtres
-            const filtered = sorted.filter(s => {
-                if (onlyAlertsMode && !s.alertActive) return false;
-                if (currentStatusFilter === 'available' && s.available === 0) return false;
-                if (currentStatusFilter === 'full' && s.available > 0) return false;
-                if (connectorFilter !== 'all' && !s.connectors.includes(connectorFilter)) return false;
-                if (s.power < powerFilter) return false;
-                return true;
-            });
-
-            // Compteurs
-            const alertsCount = stations.filter(s => s.alertActive).length;
-            document.getElementById('active-alerts-count').textContent = alertsCount;
-            document.getElementById('stations-count').textContent = filtered.length;
-
-            // Rendu de la liste
-            const listEl = document.getElementById('stations-list');
-            listEl.innerHTML = '';
-
-            if (filtered.length === 0) {
-                listEl.innerHTML = `
-                    <div class="bg-white rounded-2xl p-6 text-center border border-slate-200/80 text-slate-500 text-sm">
-                        <i class="fa-solid fa-filter-circle-xmark text-2xl text-slate-300 mb-2"></i>
-                        <p class="font-semibold text-navy-900">Aucune station trouvée</p>
-                        <p class="text-xs mt-1">Essayez d'élargir vos filtres de prise ou de puissance.</p>
-                    </div>`;
-            }
-
-            // Nettoyage des marqueurs
-            markersLayer.clearLayers();
-
-            filtered.forEach(station => {
-                const isAvailable = station.available > 0;
-                const badgeClass = isAvailable
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-rose-50 text-rose-700 border-rose-200';
-                const statusText = isAvailable
-                    ? `${station.available}/${station.total} libre${station.available > 1 ? 's' : ''}`
-                    : `0/${station.total} occupée`;
-
-                // Carte HTML
-                const card = document.createElement('article');
-                card.className = `bg-white rounded-2xl p-4 shadow-sm border transition-all hover:shadow-md cursor-pointer ${
-                    station.alertActive ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200/80'
-                }`;
-                card.onclick = (e) => {
-                    if (!e.target.closest('button') && !e.target.closest('a')) {
-                        focusStation(station.lat, station.lng);
-                    }
-                };
-
-                card.innerHTML = `
-                    <div class="flex items-start justify-between gap-2 mb-2.5">
-                        <div>
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <h3 class="font-bold text-navy-900 text-sm sm:text-base leading-tight">${station.name}</h3>
-                                ${station.alertActive ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold"><i class="fa-solid fa-bell"></i> Suivie</span>` : ''}
-                            </div>
-                            <p class="text-xs text-slate-500 font-medium mt-0.5">${station.operator} • <span class="text-navy-800 font-semibold">${station.distance.toFixed(1)} km</span></p>
-                        </div>
-                        <span class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
-                            ${statusText}
-                        </span>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-1.5 mb-3.5">
-                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                            <i class="fa-solid fa-bolt text-emerald-500"></i> ${station.power} kW
-                        </span>
-                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
-                            <i class="fa-solid fa-euro-sign text-slate-400"></i> ${station.price}
-                        </span>
-                        ${station.connectors.map(c => `<span class="px-2 py-1 rounded-lg bg-navy-900/5 text-navy-800 text-[11px] font-medium">${c}</span>`).join('')}
-                    </div>
-
-                    <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                        ${!isAvailable ? `
-                            <button onclick="toggleAlert('${station.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
-                                station.alertActive
-                                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-sm'
-                                : 'bg-navy-900 hover:bg-navy-800 text-white shadow-sm'
-                            }">
-                                <i class="fa-${station.alertActive ? 'solid' : 'regular'} fa-bell"></i>
-                                ${station.alertActive ? 'Alerte active (annuler)' : "M'alerter quand libre"}
-                            </button>
-                        ` : `
-                            <button onclick="startGuidance('${station.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-sm transition-all active:scale-95">
-                                <i class="fa-solid fa-diamond-turn-right"></i>
-                                Lancer l'itinéraire
-                            </button>
-                        `}
-                        <button onclick="focusStation(${station.lat}, ${station.lng})" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all" title="Voir sur la carte">
-                            <i class="fa-solid fa-map-pin"></i>
-                        </button>
-                    </div>
-                `;
-                listEl.appendChild(card);
-
-                // Marqueur Carte Leaflet
-                const markerColor = station.alertActive ? 'bg-amber-500 ring-4 ring-amber-200' : (isAvailable ? 'bg-emerald-500' : 'bg-rose-500');
-                const customIcon = L.divIcon({
-                    className: 'custom-station-marker',
-                    html: `<div class="w-8 h-8 rounded-full ${markerColor} text-white flex items-center justify-center shadow-lg border-2 border-white font-bold text-xs transition-transform hover:scale-110">
-                            ${station.available}/${station.total}
-                           </div>`,
-                    iconSize: [32, 32],
-                    iconAnchor: [16, 16]
-                });
-
-                const marker = L.marker([station.lat, station.lng], { icon: customIcon }).addTo(markersLayer);
-                marker.bindPopup(`
-                    <div class="p-3.5 font-sans">
-                        <div class="flex items-center justify-between gap-2 mb-1">
-                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${station.operator}</span>
-                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isAvailable ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${statusText}</span>
-                        </div>
-                        <p class="font-bold text-navy-900 text-sm mb-1">${station.name}</p>
-                        <p class="text-xs text-slate-600 mb-3">${station.power} kW • ${station.price} • ${station.distance.toFixed(1)} km</p>
-                        ${!isAvailable ? `
-                            <button onclick="toggleAlert('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white ${station.alertActive ? 'bg-amber-500' : 'bg-navy-900'}">
-                                ${station.alertActive ? 'Suivi actif ✓' : "M'alerter quand libre"}
-                            </button>
-                        ` : `
-                            <button onclick="startGuidance('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-500 hover:bg-emerald-600 transition-colors">
-                                <i class="fa-solid fa-diamond-turn-right mr-1"></i> Guidage vers cette borne
-                            </button>
-                        `}
-                    </div>
-                `);
-            });
-        }
-
-        // Système de Toast Élégant
-        function showToast(title, message, type = 'info', station = null) {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            toast.className = 'toast-enter pointer-events-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 flex flex-col gap-2.5';
-
-            let iconHtml = '<i class="fa-solid fa-circle-info text-blue-500 text-lg"></i>';
-            if (type === 'success') iconHtml = '<i class="fa-solid fa-circle-check text-emerald-500 text-lg"></i>';
-            if (type === 'alert') iconHtml = '<i class="fa-solid fa-bolt text-emerald-500 text-lg animate-bounce"></i>';
-
-            toast.innerHTML = `
-                <div class="flex items-start gap-3">
-                    <div class="shrink-0 mt-0.5">${iconHtml}</div>
-                    <div class="flex-1 min-w-0">
-                        <p class="font-bold text-navy-900 text-sm">${title}</p>
-                        <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">${message}</p>
-                    </div>
-                    <button onclick="this.closest('div.toast-enter').remove()" class="text-slate-400 hover:text-slate-600 text-xs">
-                        <i class="fa-solid fa-xmark"></i>
-                    </button>
-                </div>
-                ${station ? `
-                    <button onclick="startGuidance('${station.id}'); this.closest('div.toast-enter').remove();" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold text-center transition-all shadow-sm">
-                        <i class="fa-solid fa-diamond-turn-right mr-1"></i> Lancer le guidage vers cette borne
-                    </button>
-                ` : ''}
-            `;
-
-            container.appendChild(toast);
-            setTimeout(() => {
-                if (toast.parentElement) toast.remove();
-            }, type === 'alert' ? 9000 : 5000);
-        }
-
-        // Lancement au chargement de la page
-        window.onload = function() {
-            loadAlertsFromStorage();
-            syncNotificationBellUI();
-            initPWA();
-            initMap();
-            // Récupère immédiatement la vraie position actuelle à chaque ouverture
-            requestGeolocation(true);
-        };
-
-        // --- GESTION PWA (Installation Android & iPhone) ---
-        let deferredInstallPrompt = null;
-
-        function initPWA() {
-            // 1. Génération dynamique du manifest.json pour rester en fichier unique
-            try {
-                const manifestData = {
-                    name: "ChargeAlert — Bornes de recharge & Alertes",
-                    short_name: "ChargeAlert",
-                    description: "Trouvez les bornes de recharge les plus proches et recevez une alerte dès qu'une place se libère.",
-                    start_url: "./",
-                    display: "standalone",
-                    background_color: "#0f172a",
-                    theme_color: "#0f172a",
-                    orientation: "portrait",
-                    icons: [
-                        {
-                            src: "https://placehold.co/192x192/10b981/ffffff?text=EV",
-                            sizes: "192x192",
-                            type: "image/png"
-                        },
-                        {
-                            src: "https://placehold.co/512x512/10b981/ffffff?text=EV",
-                            sizes: "512x512",
-                            type: "image/png"
-                        }
-                    ]
-                };
-                const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
-                const manifestUrl = URL.createObjectURL(manifestBlob);
-                const manifestLink = document.getElementById('pwa-manifest');
-                if (manifestLink) manifestLink.setAttribute('href', manifestUrl);
-            } catch (e) {
-                console.warn('Impossible de générer le manifeste PWA:', e);
-            }
-
-            // 2. Masquer le bouton Installer si l'app est déjà lancée en mode installé (standalone)
-            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-            if (isStandalone) {
-                const installBtn = document.getElementById('btn-install-pwa');
-                if (installBtn) installBtn.classList.add('hidden');
-            }
-
-            // 3. Intercepter l'invite native d'installation sur Android / Chrome / Edge
-            window.addEventListener('beforeinstallprompt', (e) => {
-                e.preventDefault();
-                deferredInstallPrompt = e;
-            });
-
-            // 4. Enregistrement d'un Service Worker minimal pour les notifications avec vibration sur Android
-            if ('serviceWorker' in navigator) {
-                try {
-                    const swCode = `
-                        self.addEventListener('install', (e) => self.skipWaiting());
-                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
-                        self.addEventListener('notificationclick', (e) => {
-                            e.notification.close();
-                            e.waitUntil(clients.openWindow('./'));
-                        });
-                    `;
-                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
-                    const swUrl = URL.createObjectURL(swBlob);
-                    navigator.serviceWorker.register(swUrl).catch(() => {});
-                } catch (e) {
-                    console.warn('Service worker non enregistré:', e);
-                }
-            }
-        }
-
-        function handleInstallClick() {
-            if (deferredInstallPrompt) {
-                deferredInstallPrompt.prompt();
-                deferredInstallPrompt.userChoice.then((choiceResult) => {
-                    if (choiceResult.outcome === 'accepted') {
-                        const installBtn = document.getElementById('btn-install-pwa');
-                        if (installBtn) installBtn.classList.add('hidden');
-                        showToast('Application installée', 'ChargeAlert a été ajouté à votre écran d\'accueil.', 'success');
-                    }
-                    deferredInstallPrompt = null;
-                });
-            } else {
-                const modal = document.getElementById('install-modal');
-                if (modal) modal.classList.remove('hidden');
-            }
-        }
-
-        function closeInstallModal() {
-            document.getElementById('install-modal').classList.add('hidden');
-        }
-    </script>
-</body>
-</html>
+                        weight: 6
