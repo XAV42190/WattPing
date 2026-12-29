@@ -502,24 +502,28 @@
             }
             const userIcon = L.divIcon({
                 className: 'user-location-marker',
-                html: `<div class="w-4 h-4 rounded-full bg-blue-600 border-2 border-white shadow-lg ring-4 ring-blue-500/30 animate-soft-pulse"></div>`,
-                iconSize: [16, 16],
-                iconAnchor: [8, 8]
+                html: `<div class="relative flex items-center justify-center">
+                        <span class="absolute inline-flex h-8 w-8 rounded-full bg-blue-400 opacity-40 animate-ping"></span>
+                        <span class="relative inline-flex rounded-full h-4 w-4 bg-blue-600 border-2 border-white shadow-md"></span>
+                       </div>`,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
             });
-            userMarker = L.marker([userPos.lat, userPos.lng], { icon: userIcon, zIndexOffset: 1000 })
-                .addTo(map)
-                .bindPopup(`<div class="p-2.5 text-xs font-semibold text-navy-900">Votre position : ${userPos.label}</div>`);
+            userMarker = L.marker([userPos.lat, userPos.lng], { icon: userIcon }).addTo(map);
+            userMarker.bindPopup(`<div class="p-3 text-center"><p class="font-bold text-navy-900 text-xs">Votre position</p><p class="text-[11px] text-slate-500">${userPos.label}</p></div>`);
         }
 
-        // Géolocalisation GPS réelle
-        function requestGeolocation() {
+        // Géolocalisation GPS réelle (à jour, sans cache)
+        function requestGeolocation(isSilent = false) {
             const geoIcon = document.getElementById('geo-icon');
             const geoText = document.getElementById('geo-text');
             if (!navigator.geolocation) {
-                showToast('Géolocalisation indisponible', 'Votre navigateur ne supporte pas la géolocalisation.', 'info');
+                if (!isSilent) {
+                    showToast('Géolocalisation indisponible', 'Votre navigateur ne supporte pas la géolocalisation.', 'info');
+                }
                 return;
             }
-            geoIcon.className = 'fa-solid fa-spinner fa-spin text-emerald-400';
+            if (geoIcon) geoIcon.className = 'fa-solid fa-spinner fa-spin text-emerald-400';
             navigator.geolocation.getCurrentPosition(
                 (position) => {
                     userPos = {
@@ -527,16 +531,25 @@
                         lng: position.coords.longitude,
                         label: 'Position actuelle'
                     };
-                    geoIcon.className = 'fa-solid fa-location-dot text-emerald-400';
+                    if (geoIcon) geoIcon.className = 'fa-solid fa-location-dot text-emerald-400';
                     if (geoText) geoText.textContent = 'Ma position';
                     updateUserMarker();
-                    map.flyTo([userPos.lat, userPos.lng], 12);
+                    if (map) map.flyTo([userPos.lat, userPos.lng], 12);
                     renderApp();
-                    showToast('Position mise à jour', 'Les bornes sont maintenant triées autour de votre position GPS.', 'success');
+                    if (!isSilent) {
+                        showToast('Position mise à jour', 'Les bornes sont maintenant triées autour de votre position GPS.', 'success');
+                    }
                 },
                 () => {
-                    geoIcon.className = 'fa-solid fa-location-crosshairs text-emerald-400';
-                    showToast('Accès GPS refusé', "Impossible d'accéder à votre position. Position par défaut conservée.", 'info');
+                    if (geoIcon) geoIcon.className = 'fa-solid fa-location-crosshairs text-emerald-400';
+                    if (!isSilent) {
+                        showToast('Accès GPS refusé', "Impossible d'accéder à votre position. Position par défaut conservée.", 'info');
+                    }
+                },
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0, // Interdit l'utilisation d'une ancienne position en cache
+                    timeout: 10000
                 }
             );
         }
@@ -600,13 +613,11 @@
                 mapSection.classList.add('flex');
                 btnMap.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-navy-900 shadow-sm';
                 btnList.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-600';
-                if (map) {
-                    setTimeout(() => map.invalidateSize(), 100);
-                }
+                setTimeout(() => { if (map) map.invalidateSize(); }, 150);
             } else {
+                listSection.classList.remove('hidden');
                 mapSection.classList.add('hidden');
                 mapSection.classList.remove('flex');
-                listSection.classList.remove('hidden');
                 btnList.className = 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-navy-900 shadow-sm';
                 btnMap.className = 'px-3 py-1 rounded-lg text-xs font-semibold text-slate-600';
             }
@@ -835,25 +846,25 @@
             playAlertSound();
             triggerVibration();
 
-            renderApp();
-            map.flyTo([target.lat, target.lng], 13);
-
-            // Notification Toast élégante avec bouton d'itinéraire
-            showToast(
-                wasAlerted ? '🔔 Place libérée sur votre borne !' : 'Place libérée à proximité',
-                `${target.name} dispose maintenant de ${target.available}/${target.total} place(s) libre(s).`,
-                'alert',
-                target
-            );
-
-            // Notification Navigateur si autorisée
+            // Notification Navigateur si autorisée (avec vibration fiable sur Android)
             if ('Notification' in window && Notification.permission === 'granted') {
-                new Notification('ChargeAlert : Place libre !', {
+                const notifOptions = {
                     body: `${target.name} (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
                     icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
-                    vibrate: [200, 100, 200, 100, 300],
-                    requireInteraction: true
-                });
+                    vibrate: [300, 100, 300, 100, 500],
+                    requireInteraction: true,
+                    tag: 'chargealert-free-' + target.id,
+                    renotify: true
+                };
+                if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                    navigator.serviceWorker.ready.then(reg => {
+                        reg.showNotification('ChargeAlert : Place libre !', notifOptions);
+                    }).catch(() => {
+                        new Notification('ChargeAlert : Place libre !', notifOptions);
+                    });
+                } else {
+                    new Notification('ChargeAlert : Place libre !', notifOptions);
+                }
             }
         }
 
@@ -886,9 +897,17 @@
         }
 
         function triggerVibration() {
-            if ('vibrate' in navigator) {
-                // Motif de vibration : 200ms, pause 100ms, 200ms, pause 100ms, 300ms
-                navigator.vibrate([200, 100, 200, 100, 300]);
+            try {
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                    // Annule une éventuelle vibration en cours puis lance le nouveau motif
+                    navigator.vibrate(0);
+                    const started = navigator.vibrate([300, 100, 300, 100, 500]);
+                    if (!started) {
+                        console.warn('La vibration a été bloquée par le navigateur ou le mode silencieux.');
+                    }
+                }
+            } catch (e) {
+                console.warn('Erreur de vibration:', e);
             }
         }
 
@@ -1077,6 +1096,8 @@
             syncNotificationBellUI();
             initPWA();
             initMap();
+            // Récupère immédiatement la vraie position actuelle à chaque ouverture
+            requestGeolocation(true);
         };
 
         // --- GESTION PWA (Installation Android & iPhone) ---
@@ -1127,16 +1148,24 @@
                 e.preventDefault();
                 deferredInstallPrompt = e;
             });
-        }
 
-        function handleInstallClick() {
-            if (deferredInstallPrompt) {
-                deferredInstallPrompt.prompt();
-                deferredInstallPrompt.userChoice.then(() => {
-                    deferredInstallPrompt = null;
-                });
-            } else {
-                document.getElementById('install-modal').classList.remove('hidden');
+            // 4. Enregistrement d'un Service Worker minimal pour les notifications avec vibration sur Android
+            if ('serviceWorker' in navigator) {
+                try {
+                    const swCode = `
+                        self.addEventListener('install', (e) => self.skipWaiting());
+                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                        self.addEventListener('notificationclick', (e) => {
+                            e.notification.close();
+                            e.waitUntil(clients.openWindow('./'));
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                } catch (e) {
+                    console.warn('Service worker non enregistré:', e);
+                }
             }
         }
 
