@@ -742,4 +742,428 @@
                 const geoJsonLine = L.geoJSON(route.geometry, {
                     style: {
                         color: '#059669',
-                        weight: 6
+                        weight: 6,
+                        opacity: 0.9,
+                        lineCap: 'round',
+                        lineJoin: 'round'
+                    }
+                }).addTo(routeLayer);
+
+                map.fitBounds(geoJsonLine.getBounds(), { padding: [50, 50], maxZoom: 15 });
+
+                const steps = (route.legs && route.legs[0] && route.legs[0].steps) || [];
+                stepsList.innerHTML = '';
+                steps.forEach(step => {
+                    const stepDist = step.distance >= 1000
+                        ? `${(step.distance / 1000).toFixed(1)} km`
+                        : `${Math.round(step.distance)} m`;
+                    const li = document.createElement('li');
+                    li.className = 'flex items-start gap-2.5 pb-2 border-b border-slate-100 last:border-0';
+                    li.innerHTML = `
+                        <span class="shrink-0 w-5 h-5 rounded-md bg-slate-100 flex items-center justify-center mt-0.5 text-[10px]">
+                            <i class="fa-solid ${getStepIcon(step)}"></i>
+                        </span>
+                        <div class="flex-1 min-w-0 leading-snug">
+                            <p class="text-navy-900">${formatStepInstruction(step)}</p>
+                            ${step.distance > 0 ? `<p class="text-[10px] text-slate-400 font-semibold mt-0.5">${stepDist}</p>` : ''}
+                        </div>
+                    `;
+                    stepsList.appendChild(li);
+                });
+
+            } catch (err) {
+                const fallbackDist = calculateDistance(userPos.lat, userPos.lng, station.lat, station.lng);
+                const estMinutes = Math.max(1, Math.round((fallbackDist / 50) * 60));
+
+                document.getElementById('nav-distance').textContent = `~${fallbackDist.toFixed(1)} km`;
+                document.getElementById('nav-duration').textContent = `~${estMinutes} min`;
+
+                const polyline = L.polyline([[userPos.lat, userPos.lng], [station.lat, station.lng]], {
+                    color: '#059669',
+                    weight: 4,
+                    dashArray: '8, 8',
+                    opacity: 0.85
+                }).addTo(routeLayer);
+
+                map.fitBounds(polyline.getBounds(), { padding: [50, 50], maxZoom: 14 });
+
+                stepsList.innerHTML = `
+                    <li class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] leading-relaxed">
+                        <i class="fa-solid fa-triangle-exclamation mr-1"></i>
+                        Le calcul routier détaillé est momentanément indisponible. L'itinéraire à vol d'oiseau est affiché. Utilisez <strong>Google Maps</strong>, <strong>Waze</strong> ou <strong>Apple Plans</strong> ci-dessus pour le guidage GPS complet.
+                    </li>
+                `;
+            }
+        }
+
+        function toggleAlert(stationId) {
+            const station = stations.find(s => s.id === stationId);
+            if (!station) return;
+
+            station.alertActive = !station.alertActive;
+            saveAlertsToStorage();
+            if (station.alertActive) {
+                showToast('Alerte activée !', `Vous serez averti dès qu'une place se libère à « ${station.name} ».`, 'success');
+            } else {
+                showToast('Alerte désactivée', `Suivi annulé pour « ${station.name} ».`, 'info');
+            }
+            renderApp();
+        }
+
+        function focusStation(lat, lng) {
+            if (window.innerWidth < 1024) {
+                switchMobileView('map');
+            }
+            map.flyTo([lat, lng], 14, { duration: 0.8 });
+        }
+
+        function simulateFreeSpot() {
+            if (!stations.length) return;
+
+            let target = stations.find(s => s.alertActive && s.available === 0);
+            if (!target) {
+                target = stations.find(s => s.available === 0);
+            }
+
+            if (!target) {
+                const first = stations[0];
+                first.available = 0;
+                first.alertActive = true;
+                saveAlertsToStorage();
+                renderApp();
+                showToast('Test préparé', `« ${first.name} » est passée à 0 place (suivie). Cliquez à nouveau sur « Tester une alerte » pour déclencher la libération.`, 'info');
+                return;
+            }
+
+            target.available = Math.min(target.total, target.available + 1);
+            target.alertActive = false;
+            saveAlertsToStorage();
+
+            playAlertSound();
+            triggerVibration();
+
+            showToast(
+                'Place libérée !',
+                `« ${target.name} » (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
+                'alert',
+                target
+            );
+
+            renderApp();
+
+            if ('Notification' in window && Notification.permission === 'granted') {
+                const notifOptions = {
+                    body: `${target.name} (${target.power} kW) a maintenant ${target.available}/${target.total} place libre.`,
+                    icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
+                    vibrate: [300, 100, 300, 100, 500],
+                    requireInteraction: true,
+                    tag: 'chargealert-free-' + target.id,
+                    renotify: true
+                };
+                if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                    navigator.serviceWorker.ready.then(reg => {
+                        reg.showNotification('ChargeAlert : Place libre !', notifOptions);
+                    }).catch(() => {
+                        new Notification('ChargeAlert : Place libre !', notifOptions);
+                    });
+                } else {
+                    new Notification('ChargeAlert : Place libre !', notifOptions);
+                }
+            }
+        }
+
+        function playAlertSound() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+
+                const notes = [880, 1174.66];
+                notes.forEach((freq, i) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + i * 0.16);
+                    gain.gain.setValueAtTime(0.001, now + i * 0.16);
+                    gain.gain.exponentialRampToValueAtTime(0.25, now + i * 0.16 + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.28);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + i * 0.16);
+                    osc.stop(now + i * 0.16 + 0.3);
+                });
+            } catch (e) {
+                console.warn('Audio non disponible:', e);
+            }
+        }
+
+        function triggerVibration() {
+            try {
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                    navigator.vibrate(0);
+                    navigator.vibrate([300, 100, 300, 100, 500]);
+                }
+            } catch (e) {
+                console.warn('Erreur de vibration:', e);
+            }
+        }
+
+        function renderApp() {
+            const connectorFilter = document.getElementById('filter-connector').value;
+            const powerFilter = parseInt(document.getElementById('filter-power').value, 10) || 0;
+
+            const sorted = stations
+                .map(s => ({
+                    ...s,
+                    distance: calculateDistance(userPos.lat, userPos.lng, s.lat, s.lng)
+                }))
+                .sort((a, b) => a.distance - b.distance);
+
+            const filtered = sorted.filter(s => {
+                if (onlyAlertsMode && !s.alertActive) return false;
+                if (currentStatusFilter === 'available' && s.available === 0) return false;
+                if (currentStatusFilter === 'full' && s.available > 0) return false;
+                if (connectorFilter !== 'all' && !s.connectors.includes(connectorFilter)) return false;
+                if (s.power < powerFilter) return false;
+                return true;
+            });
+
+            const alertsCount = stations.filter(s => s.alertActive).length;
+            document.getElementById('active-alerts-count').textContent = alertsCount;
+            document.getElementById('stations-count').textContent = filtered.length;
+
+            const listEl = document.getElementById('stations-list');
+            listEl.innerHTML = '';
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white rounded-2xl p-6 text-center border border-slate-200/80 text-slate-500 text-sm">
+                        <i class="fa-solid fa-filter-circle-xmark text-2xl text-slate-300 mb-2"></i>
+                        <p class="font-semibold text-navy-900">Aucune station trouvée</p>
+                        <p class="text-xs mt-1">Essayez d'élargir vos filtres de prise ou de puissance.</p>
+                    </div>`;
+            }
+
+            markersLayer.clearLayers();
+
+            filtered.forEach(station => {
+                const isAvailable = station.available > 0;
+                const badgeClass = isAvailable
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-rose-50 text-rose-700 border-rose-200';
+                const statusText = isAvailable
+                    ? `${station.available}/${station.total} libre${station.available > 1 ? 's' : ''}`
+                    : `0/${station.total} occupée`;
+
+                const card = document.createElement('article');
+                card.className = `bg-white rounded-2xl p-4 shadow-sm border transition-all hover:shadow-md cursor-pointer ${
+                    station.alertActive ? 'border-amber-400 ring-1 ring-amber-200' : 'border-slate-200/80'
+                }`;
+                card.onclick = (e) => {
+                    if (!e.target.closest('button') && !e.target.closest('a')) {
+                        focusStation(station.lat, station.lng);
+                    }
+                };
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2 mb-2.5">
+                        <div>
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="font-bold text-navy-900 text-sm sm:text-base leading-tight">${station.name}</h3>
+                                ${station.alertActive ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold"><i class="fa-solid fa-bell"></i> Suivie</span>` : ''}
+                            </div>
+                            <p class="text-xs text-slate-500 font-medium mt-0.5">${station.operator} • <span class="text-navy-800 font-semibold">${station.distance.toFixed(1)} km</span></p>
+                        </div>
+                        <span class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
+                            ${statusText}
+                        </span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5 mb-3.5">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            <i class="fa-solid fa-bolt text-emerald-500"></i> ${station.power} kW
+                        </span>
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            <i class="fa-solid fa-euro-sign text-slate-400"></i> ${station.price}
+                        </span>
+                        ${station.connectors.map(c => `<span class="px-2 py-1 rounded-lg bg-navy-900/5 text-navy-800 text-[11px] font-medium">${c}</span>`).join('')}
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                        ${!isAvailable ? `
+                            <button onclick="toggleAlert('${station.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-95 ${
+                                station.alertActive
+                                ? 'bg-amber-500 hover:bg-amber-600 text-white shadow-sm'
+                                : 'bg-navy-900 hover:bg-navy-800 text-white shadow-sm'
+                            }">
+                                <i class="fa-${station.alertActive ? 'solid' : 'regular'} fa-bell"></i>
+                                ${station.alertActive ? 'Alerte active (annuler)' : "M'alerter quand libre"}
+                            </button>
+                        ` : `
+                            <button onclick="startGuidance('${station.id}')" class="flex-1 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-sm transition-all active:scale-95">
+                                <i class="fa-solid fa-diamond-turn-right"></i>
+                                Lancer l'itinéraire
+                            </button>
+                        `}
+                        <button onclick="focusStation(${station.lat}, ${station.lng})" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all" title="Voir sur la carte">
+                            <i class="fa-solid fa-map-pin"></i>
+                        </button>
+                    </div>
+                `;
+                listEl.appendChild(card);
+
+                const markerColor = station.alertActive ? 'bg-amber-500 ring-4 ring-amber-200' : (isAvailable ? 'bg-emerald-500' : 'bg-rose-500');
+                const customIcon = L.divIcon({
+                    className: 'custom-station-marker',
+                    html: `<div class="w-8 h-8 rounded-full ${markerColor} text-white flex items-center justify-center shadow-lg border-2 border-white font-bold text-xs transition-transform hover:scale-110">
+                            ${station.available}/${station.total}
+                           </div>`,
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 16]
+                });
+
+                const marker = L.marker([station.lat, station.lng], { icon: customIcon }).addTo(markersLayer);
+                marker.bindPopup(`
+                    <div class="p-3.5 font-sans">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">${station.operator}</span>
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isAvailable ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${statusText}</span>
+                        </div>
+                        <p class="font-bold text-navy-900 text-sm mb-1">${station.name}</p>
+                        <p class="text-xs text-slate-600 mb-3">${station.power} kW • ${station.price} • ${station.distance.toFixed(1)} km</p>
+                        ${!isAvailable ? `
+                            <button onclick="toggleAlert('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white ${station.alertActive ? 'bg-amber-500' : 'bg-navy-900'}">
+                                ${station.alertActive ? 'Suivi actif ✓' : "M'alerter quand libre"}
+                            </button>
+                        ` : `
+                            <button onclick="startGuidance('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-500 hover:bg-emerald-600 transition-colors">
+                                <i class="fa-solid fa-diamond-turn-right mr-1"></i> Guidage vers cette borne
+                            </button>
+                        `}
+                    </div>
+                `);
+            });
+        }
+
+        function showToast(title, message, type = 'info', station = null) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast-enter pointer-events-auto bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 flex flex-col gap-2.5';
+
+            let iconHtml = '<i class="fa-solid fa-circle-info text-blue-500 text-lg"></i>';
+            if (type === 'success') iconHtml = '<i class="fa-solid fa-circle-check text-emerald-500 text-lg"></i>';
+            if (type === 'alert') iconHtml = '<i class="fa-solid fa-bolt text-emerald-500 text-lg animate-bounce"></i>';
+
+            toast.innerHTML = `
+                <div class="flex items-start gap-3">
+                    <div class="shrink-0 mt-0.5">${iconHtml}</div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-bold text-navy-900 text-sm">${title}</p>
+                        <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">${message}</p>
+                    </div>
+                    <button onclick="this.closest('div.toast-enter').remove()" class="text-slate-400 hover:text-slate-600 text-xs">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                ${station ? `
+                    <button onclick="startGuidance('${station.id}'); this.closest('div.toast-enter').remove();" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold text-center transition-all shadow-sm">
+                        <i class="fa-solid fa-diamond-turn-right mr-1"></i> Lancer le guidage vers cette borne
+                    </button>
+                ` : ''}
+            `;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentElement) toast.remove();
+            }, type === 'alert' ? 9000 : 5000);
+        }
+
+        window.onload = function() {
+            loadAlertsFromStorage();
+            syncNotificationBellUI();
+            initPWA();
+            initMap();
+            requestGeolocation(true);
+        };
+
+        // --- GESTION PWA (Installation Android & iPhone) ---
+        let deferredInstallPrompt = null;
+
+        function initPWA() {
+            try {
+                const manifestData = {
+                    name: "ChargeAlert — Bornes de recharge & Alertes",
+                    short_name: "ChargeAlert",
+                    description: "Trouvez les bornes de recharge les plus proches et recevez une alerte dès qu'une place se libère.",
+                    start_url: "./",
+                    display: "standalone",
+                    background_color: "#0f172a",
+                    theme_color: "#0f172a",
+                    orientation: "portrait",
+                    icons: [
+                        { src: "https://placehold.co/192x192/10b981/ffffff?text=EV", sizes: "192x192", type: "image/png" },
+                        { src: "https://placehold.co/512x512/10b981/ffffff?text=EV", sizes: "512x512", type: "image/png" }
+                    ]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifestData)], { type: 'application/json' });
+                const manifestUrl = URL.createObjectURL(manifestBlob);
+                const manifestLink = document.getElementById('pwa-manifest');
+                if (manifestLink) manifestLink.setAttribute('href', manifestUrl);
+            } catch (e) {
+                console.warn('Impossible de générer le manifeste PWA:', e);
+            }
+
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+            if (isStandalone) {
+                const installBtn = document.getElementById('btn-install-pwa');
+                if (installBtn) installBtn.classList.add('hidden');
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();
+                deferredInstallPrompt = e;
+            });
+
+            if ('serviceWorker' in navigator) {
+                try {
+                    const swCode = `
+                        self.addEventListener('install', (e) => self.skipWaiting());
+                        self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                        self.addEventListener('notificationclick', (e) => {
+                            e.notification.close();
+                            e.waitUntil(clients.openWindow('./'));
+                        });
+                    `;
+                    const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                    const swUrl = URL.createObjectURL(swBlob);
+                    navigator.serviceWorker.register(swUrl).catch(() => {});
+                } catch (e) {
+                    console.warn('Service worker non enregistré:', e);
+                }
+            }
+        }
+
+        function handleInstallClick() {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                deferredInstallPrompt.userChoice.then((choiceResult) => {
+                    if (choiceResult.outcome === 'accepted') {
+                        const installBtn = document.getElementById('btn-install-pwa');
+                        if (installBtn) installBtn.classList.add('hidden');
+                        showToast('Application installée', 'ChargeAlert a été ajouté à votre écran d\'accueil.', 'success');
+                    }
+                    deferredInstallPrompt = null;
+                });
+            } else {
+                const modal = document.getElementById('install-modal');
+                if (modal) modal.classList.remove('hidden');
+            }
+        }
+
+        function closeInstallModal() {
+            document.getElementById('install-modal').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
