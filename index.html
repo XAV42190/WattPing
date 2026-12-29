@@ -410,85 +410,100 @@
             }
         }
 
-        // --- API PUBLIQUE IRVE (data.gouv.fr / OpenDataSoft) ---
-        async function fetchRealStations(lat, lng, radiusKm = 25) {
-            const radiusMeters = radiusKm * 1000;
-            const statusTextEl = document.getElementById('api-status-text');
-            const url = `https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records?limit=40&where=within_distance(geo_point_borne%2C%20geom%27POINT(${lng}%20${lat})%27%2C%20${radiusMeters}m)`;
+        // --- API TEMPS RÉEL OVERPASS (OpenStreetMap) : trouve toutes les vraies bornes autour de vous ---
+async function fetchRealStations(lat, lng, radiusKm = 25) {
+    const radiusMeters = radiusKm * 1000;
+    const statusTextEl = document.getElementById('api-status-text');
 
-            try {
-                if (statusTextEl) {
-                    statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Recherche des vraies bornes dans un rayon de ${radiusKm} km...`;
-                }
-
-                const response = await fetch(url);
-                if (!response.ok) throw new Error(`Erreur API IRVE (${response.status})`);
-                const data = await response.json();
-
-                if (!data.results || data.results.length === 0) {
-                    if (statusTextEl) {
-                        statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
-                    }
-                    showToast('Aucune borne trouvée', `Aucune borne IRVE recensée dans un rayon de ${radiusKm} km.`, 'info');
-                    return;
-                }
-
-                const savedAlertIds = getSavedAlertIds();
-
-                // Transformation des données IRVE au format ChargeAlert
-                stations = data.results.map((item, index) => {
-                    const id = item.id_pdc_itinerance || item.id_station_itinerance || `irve-${index}`;
-                    const bLat = item.geo_point_borne ? item.geo_point_borne.lat : lat;
-                    const bLng = item.geo_point_borne ? item.geo_point_borne.lon : lng;
-
-                    // Extraction des types de prises
-                    const connectors = [];
-                    if (item.prise_type_2 === 'true' || item.prise_type_2 === true) connectors.push('Type 2');
-                    if (item.prise_type_combo_ccs === 'true' || item.prise_type_combo_ccs === true) connectors.push('CCS');
-                    if (item.prise_type_chademo === 'true' || item.prise_type_chademo === true) connectors.push('CHAdeMO');
-                    if (item.prise_type_ef === 'true' || item.prise_type_ef === true) connectors.push('Domestique');
-                    if (connectors.length === 0) connectors.push('Type 2');
-
-                    const totalPoints = parseInt(item.nbre_pdc, 10) || 1;
-                    const powerKw = Math.round(parseFloat(item.puissance_nominale) || 22);
-                    const priceLabel = item.tarification
-                        ? (item.tarification.length > 18 ? item.tarification.substring(0, 18) + '…' : item.tarification)
-                        : 'Selon opérateur';
-
-                    return {
-                        id: id,
-                        name: item.nom_station || 'Borne de recharge',
-                        operator: item.nom_operateur || item.nom_enseigne || 'Opérateur local',
-                        lat: bLat,
-                        lng: bLng,
-                        connectors: connectors,
-                        power: powerKw,
-                        price: priceLabel,
-                        total: totalPoints,
-                        // Note : L'API publique IRVE ne publie pas l'occupation temps réel en continu.
-                        // On affiche par défaut les bornes comme disponibles.
-                        available: totalPoints,
-                        alertActive: savedAlertIds.includes(id),
-                        isRealData: true
-                    };
-                });
-
-                if (statusTextEl) {
-                    statusTextEl.innerHTML = `<strong>Données réelles :</strong> ${stations.length} bornes IRVE chargées (statut temps réel non fourni par l'API publique).`;
-                }
-
-                renderApp();
-                showToast('Bornes réelles chargées', `${stations.length} bornes trouvées autour de votre position via data.gouv.fr.`, 'success');
-
-            } catch (error) {
-                console.error('Erreur lors du chargement des bornes IRVE:', error);
-                if (statusTextEl) {
-                    statusTextEl.innerHTML = `<strong>Mode hors-ligne :</strong> Impossible de joindre l'API IRVE.`;
-                }
-                showToast('Erreur réseau', "Impossible de joindre l'API publique des bornes.", 'info');
-                renderApp();
-            }
+    try {
+        if (statusTextEl) {
+            statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Recherche des vraies bornes dans un rayon de ${radiusKm} km...`;
         }
+
+        // Requête Overpass (OpenStreetMap) pour toutes les bornes de recharge dans le rayon
+        const overpassQuery = `
+            [out:json][timeout:15];
+            (
+              node["amenity"="charging_station"](around:${radiusMeters},${lat},${lng});
+              way["amenity"="charging_station"](around:${radiusMeters},${lat},${lng});
+            );
+            out center;
+        `;
+
+        const response = await fetch('https://overpass-api.de/api/interpreter', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: 'data=' + encodeURIComponent(overpassQuery)
+        });
+
+        if (!response.ok) throw new Error(`Erreur Overpass (${response.status})`);
+        const data = await response.json();
+
+        if (!data.elements || data.elements.length === 0) {
+            if (statusTextEl) {
+                statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
+            }
+            showToast('Aucune borne trouvée', `Aucune borne recensée dans un rayon de ${radiusKm} km.`, 'info');
+            return;
+        }
+
+        const savedAlertIds = getSavedAlertIds();
+
+        // Transformation des bornes OpenStreetMap au format ChargeAlert
+        stations = data.elements.map((el, index) => {
+            const tags = el.tags || {};
+            const bLat = el.lat || (el.center && el.center.lat) || lat;
+            const bLng = el.lon || (el.center && el.center.lon) || lng;
+            const id = `osm-${el.type}-${el.id || index}`;
+
+            // Détection des types de prises
+            const connectors = [];
+            if (tags['socket:type2'] || tags['socket:type2_cable']) connectors.push('Type 2');
+            if (tags['socket:type2_combo'] || tags['socket:ccs']) connectors.push('CCS');
+            if (tags['socket:chademo']) connectors.push('CHAdeMO');
+            if (tags['socket:schuko'] || tags['socket:typee']) connectors.push('Domestique');
+            if (connectors.length === 0) connectors.push('Type 2');
+
+            // Détection de la puissance (en kW)
+            let powerKw = 22;
+            const rawPower = tags['socket:type2_combo:output'] || tags['socket:type2:output'] || tags['maxpower'] || '';
+            const parsedPower = parseFloat(rawPower);
+            if (!isNaN(parsedPower)) powerKw = Math.round(parsedPower);
+
+            const totalPoints = parseInt(tags.capacity, 10) || 2;
+
+            return {
+                id: id,
+                name: tags.name || tags.brand || tags.operator || 'Borne de recharge',
+                operator: tags.operator || tags.brand || tags.network || 'Opérateur local',
+                lat: bLat,
+                lng: bLng,
+                connectors: connectors,
+                power: powerKw,
+                price: tags.fee === 'no' ? 'Gratuit' : 'Selon opérateur',
+                total: totalPoints,
+                available: totalPoints,
+                alertActive: savedAlertIds.includes(id),
+                isRealData: true
+            };
+        });
+
+        if (statusTextEl) {
+            statusTextEl.innerHTML = `<strong>Données réelles :</strong> ${stations.length} bornes trouvées autour de votre position (OpenStreetMap).`;
+        }
+
+        renderApp();
+        showToast('Bornes réelles chargées', `${stations.length} bornes trouvées dans un rayon de ${radiusKm} km.`, 'success');
+
+    } catch (error) {
+        console.error('Erreur lors du chargement des bornes:', error);
+        if (statusTextEl) {
+            statusTextEl.innerHTML = `<strong>Erreur réseau :</strong> Impossible de joindre le serveur des bornes.`;
+        }
+        showToast('Erreur réseau', 'Impossible de charger les bornes pour le moment. Réessayez dans quelques secondes.', 'info');
+        renderApp();
+    }
+}
 
         function syncNotificationBellUI() {
             const icon = document.getElementById('notif-perm-icon');
