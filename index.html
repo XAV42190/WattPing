@@ -10,7 +10,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="ChargeAlert">
+    <meta name="apple-mobile-web-app-title" content="WattPing">
     <link rel="apple-touch-icon" href="https://placehold.co/180x180/10b981/ffffff?text=EV">
     <link rel="manifest" id="pwa-manifest">
     
@@ -147,7 +147,7 @@
                 </button>
 
                 <!-- Bouton Installer l'application (Android & iOS) -->
-                <button id="btn-install-pwa" onclick="handleInstallClick()" title="Installer ChargeAlert sur votre téléphone" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm active:scale-95">
+                <button id="btn-install-pwa" onclick="handleInstallClick()" title="Installer WattPing sur votre téléphone" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition-all shadow-sm active:scale-95">
                     <i class="fa-solid fa-download"></i>
                     <span class="hidden sm:inline">Installer</span>
                 </button>
@@ -320,7 +320,7 @@
                         <i class="fa-solid fa-mobile-screen-button text-white text-lg"></i>
                     </div>
                     <div>
-                        <h3 class="font-bold text-base leading-tight">Installer ChargeAlert</h3>
+                        <h3 class="font-bold text-base leading-tight">Installer WattPing</h3>
                         <p class="text-xs text-slate-400">Sur Android ou iPhone</p>
                     </div>
                 </div>
@@ -910,12 +910,12 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                 };
                 if (navigator.serviceWorker && navigator.serviceWorker.ready) {
                     navigator.serviceWorker.ready.then(reg => {
-                        reg.showNotification('ChargeAlert : Place libre !', notifOptions);
+                        reg.showNotification('WattPing : Place libre !', notifOptions);
                     }).catch(() => {
-                        new Notification('ChargeAlert : Place libre !', notifOptions);
+                        new Notification('WattPing : Place libre !', notifOptions);
                     });
                 } else {
-                    new Notification('ChargeAlert : Place libre !', notifOptions);
+                    new Notification('WattPing : Place libre !', notifOptions);
                 }
             }
         }
@@ -1141,8 +1141,8 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
         function initPWA() {
             try {
                 const manifestData = {
-                    name: "ChargeAlert — Bornes de recharge & Alertes",
-                    short_name: "ChargeAlert",
+                    name: "WattPing — Bornes de recharge & Alertes",
+                    short_name: "WattPing",
                     description: "Trouvez les bornes de recharge les plus proches et recevez une alerte dès qu'une place se libère.",
                     start_url: "./",
                     display: "standalone",
@@ -1199,7 +1199,7 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                     if (choiceResult.outcome === 'accepted') {
                         const installBtn = document.getElementById('btn-install-pwa');
                         if (installBtn) installBtn.classList.add('hidden');
-                        showToast('Application installée', 'ChargeAlert a été ajouté à votre écran d\'accueil.', 'success');
+                        showToast('Application installée', 'WattPing a été ajouté à votre écran d\'accueil.', 'success');
                     }
                     deferredInstallPrompt = null;
                 });
