@@ -30,6 +30,8 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <script>
+        // 1. Collez votre clé API TomTom ci-dessous :
+        const TOMTOM_API_KEY = 'EHgMzVDZLSyhKPDGgHWHqEUVJjnHNOhp';
         tailwind.config = {
             theme: {
                 extend: {
@@ -409,102 +411,133 @@
                 return [];
             }
         }
-
-        // --- API TEMPS RÉEL OVERPASS (OpenStreetMap) : trouve toutes les vraies bornes autour de vous ---
+        // 2. Récupération des bornes + disponibilité en temps réel via TomTom
 async function fetchRealStations(lat, lng, radiusKm = 25) {
-    const radiusMeters = radiusKm * 1000;
     const statusTextEl = document.getElementById('api-status-text');
+    const radiusMeters = radiusKm * 1000;
+
+    if (!TOMTOM_API_KEY || TOMTOM_API_KEY === 'VOTRE_CLE_API_TOMTOM_ICI') {
+        if (statusTextEl) {
+            statusTextEl.innerHTML = `<strong>Clé manquante :</strong> Ajoutez votre clé TomTom dans le code.`;
+        }
+        showToast('Clé API requise', 'Remplacez VOTRE_CLE_API_TOMTOM_ICI par votre clé gratuite TomTom.', 'info');
+        return;
+    }
 
     try {
         if (statusTextEl) {
-            statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Recherche des vraies bornes dans un rayon de ${radiusKm} km...`;
+            statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Chargement des bornes et disponibilités en direct...`;
         }
 
-        // Requête Overpass (OpenStreetMap) pour toutes les bornes de recharge dans le rayon
-        const overpassQuery = `
-            [out:json][timeout:15];
-            (
-              node["amenity"="charging_station"](around:${radiusMeters},${lat},${lng});
-              way["amenity"="charging_station"](around:${radiusMeters},${lat},${lng});
-            );
-            out center;
-        `;
+        // Étape A : Recherche des bornes de recharge autour de la position (Search API - catégorie 7309 = bornes EV)
+        const searchUrl = `https://api.tomtom.com/search/2/categorySearch/electric%20vehicle%20station.json?key=${TOMTOM_API_KEY}&lat=${lat}&lon=${lng}&radius=${radiusMeters}&limit=25&categorySet=7309`;
+        const searchRes = await fetch(searchUrl);
+        if (!searchRes.ok) throw new Error(`Erreur Search API (${searchRes.status})`);
+        const searchData = await searchRes.json();
 
-        const response = await fetch('https://overpass-api.de/api/interpreter', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: 'data=' + encodeURIComponent(overpassQuery)
-        });
-
-        if (!response.ok) throw new Error(`Erreur Overpass (${response.status})`);
-        const data = await response.json();
-
-        if (!data.elements || data.elements.length === 0) {
+        if (!searchData.results || searchData.results.length === 0) {
             if (statusTextEl) {
                 statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
             }
-            showToast('Aucune borne trouvée', `Aucune borne recensée dans un rayon de ${radiusKm} km.`, 'info');
             return;
         }
 
         const savedAlertIds = getSavedAlertIds();
 
-        // Transformation des bornes OpenStreetMap au format ChargeAlert
-        stations = data.elements.map((el, index) => {
-            const tags = el.tags || {};
-            const bLat = el.lat || (el.center && el.center.lat) || lat;
-            const bLng = el.lon || (el.center && el.center.lon) || lng;
-            const id = `osm-${el.type}-${el.id || index}`;
+        // Étape B : Pour chaque borne qui possède un identifiant de disponibilité, on interroge son statut en temps réel
+        const loadedStations = await Promise.all(searchData.results.map(async (item, index) => {
+            const poi = item.poi || {};
+            const pos = item.position || { lat, lon: lng };
+            const id = item.id || `tt-${index}`;
 
-            // Détection des types de prises
-            const connectors = [];
-            if (tags['socket:type2'] || tags['socket:type2_cable']) connectors.push('Type 2');
-            if (tags['socket:type2_combo'] || tags['socket:ccs']) connectors.push('CCS');
-            if (tags['socket:chademo']) connectors.push('CHAdeMO');
-            if (tags['socket:schuko'] || tags['socket:typee']) connectors.push('Domestique');
-            if (connectors.length === 0) connectors.push('Type 2');
+            // Extraction des connecteurs et de la puissance max
+            const connectorsList = (item.chargingPark && item.chargingPark.connectors) || [];
+            const connectorNames = new Set();
+            let maxPower = 22;
+            let totalPoints = 0;
 
-            // Détection de la puissance (en kW)
-            let powerKw = 22;
-            const rawPower = tags['socket:type2_combo:output'] || tags['socket:type2:output'] || tags['maxpower'] || '';
-            const parsedPower = parseFloat(rawPower);
-            if (!isNaN(parsedPower)) powerKw = Math.round(parsedPower);
+            connectorsList.forEach(c => {
+                if (c.connectorType) {
+                    if (c.connectorType.includes('IEC62196Type2Outlet') || c.connectorType.includes('Type2')) connectorNames.add('Type 2');
+                    else if (c.connectorType.includes('CCS')) connectorNames.add('CCS');
+                    else if (c.connectorType.includes('Chademo')) connectorNames.add('CHAdeMO');
+                    else connectorNames.add('Type 2');
+                }
+                if (c.ratedPowerKW && c.ratedPowerKW > maxPower) {
+                    maxPower = Math.round(c.ratedPowerKW);
+                }
+                totalPoints += (c.connectorCount || 1);
+            });
 
-            const totalPoints = parseInt(tags.capacity, 10) || 2;
+            if (connectorNames.size === 0) connectorNames.add('Type 2');
+            if (totalPoints === 0) totalPoints = 2;
+
+            // Disponibilité en temps réel (si l'ID de disponibilité est fourni par TomTom)
+            let availablePoints = null;
+            const availId = item.dataSources && item.dataSources.chargingAvailability && item.dataSources.chargingAvailability.id;
+
+            if (availId) {
+                try {
+                    const availUrl = `https://api.tomtom.com/search/2/chargingAvailability.json?key=${TOMTOM_API_KEY}&chargingAvailability=${availId}`;
+                    const availRes = await fetch(availUrl);
+                    if (availRes.ok) {
+                        const availData = await availRes.json();
+                        let totalLive = 0;
+                        let availLive = 0;
+                        (availData.connectors || []).forEach(c => {
+                            totalLive += (c.total || 0);
+                            if (c.availability && c.availability.current) {
+                                availLive += (c.availability.current.available || 0);
+                            }
+                        });
+                        if (totalLive > 0) {
+                            totalPoints = totalLive;
+                            availablePoints = availLive;
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Disponibilité indisponible pour', id);
+                }
+            }
 
             return {
                 id: id,
-                name: tags.name || tags.brand || tags.operator || 'Borne de recharge',
-                operator: tags.operator || tags.brand || tags.network || 'Opérateur local',
-                lat: bLat,
-                lng: bLng,
-                connectors: connectors,
-                power: powerKw,
-                price: tags.fee === 'no' ? 'Gratuit' : 'Selon opérateur',
+                name: poi.name || (item.address && item.address.freeformAddress) || 'Borne de recharge',
+                operator: (poi.brands && poi.brands[0] && poi.brands[0].name) || 'Opérateur local',
+                lat: pos.lat,
+                lng: pos.lon,
+                connectors: Array.from(connectorNames),
+                power: maxPower,
+                price: 'Selon opérateur',
                 total: totalPoints,
-                available: totalPoints,
+                // Si l'opérateur ne transmet pas le statut en direct à TomTom, on l'indique proprement (null) ou on affiche totalPoints
+                available: availablePoints !== null ? availablePoints : totalPoints,
+                hasLiveStatus: availablePoints !== null,
                 alertActive: savedAlertIds.includes(id),
                 isRealData: true
             };
-        });
+        }));
 
+        stations = loadedStations;
+
+        const liveCount = stations.filter(s => s.hasLiveStatus).length;
         if (statusTextEl) {
-            statusTextEl.innerHTML = `<strong>Données réelles :</strong> ${stations.length} bornes trouvées autour de votre position (OpenStreetMap).`;
+            statusTextEl.innerHTML = `<strong>TomTom Live :</strong> ${stations.length} bornes trouvées (${liveCount} avec statut en temps réel).`;
         }
 
         renderApp();
-        showToast('Bornes réelles chargées', `${stations.length} bornes trouvées dans un rayon de ${radiusKm} km.`, 'success');
+        showToast('Données en direct', `${stations.length} bornes chargées (${liveCount} suivies en temps réel).`, 'success');
 
     } catch (error) {
-        console.error('Erreur lors du chargement des bornes:', error);
+        console.error('Erreur API TomTom:', error);
         if (statusTextEl) {
-            statusTextEl.innerHTML = `<strong>Erreur réseau :</strong> Impossible de joindre le serveur des bornes.`;
+            statusTextEl.innerHTML = `<strong>Erreur TomTom :</strong> Vérifiez votre clé API ou votre connexion.`;
         }
-        showToast('Erreur réseau', 'Impossible de charger les bornes pour le moment. Réessayez dans quelques secondes.', 'info');
+        showToast('Erreur API TomTom', 'Impossible de récupérer les bornes. Vérifiez votre clé API.', 'info');
         renderApp();
     }
 }
-
+       
         function syncNotificationBellUI() {
             const icon = document.getElementById('notif-perm-icon');
             if (!icon || !('Notification' in window)) return;
