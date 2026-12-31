@@ -499,16 +499,18 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                     console.warn('Disponibilité indisponible pour', id);
                 }
             }
-
+            const fullAddress = (item.address && item.address.freeformAddress) || 'Adresse non renseignée';
+            const priceLabel = (poi.price && poi.price.text) || (item.chargingPark && item.chargingPark.tariff) || 'Selon opérateur';
             return {
                 id: id,
-                name: poi.name || (item.address && item.address.freeformAddress) || 'Borne de recharge',
+                name: poi.name || fullAddress || 'Borne de recharge',
                 operator: (poi.brands && poi.brands[0] && poi.brands[0].name) || 'Opérateur local',
+                address: fullAddress, // <-- NOUVEAU : adresse exacte fournie par TomTom
                 lat: pos.lat,
                 lng: pos.lon,
                 connectors: Array.from(connectorNames),
                 power: maxPower,
-                price: 'Selon opérateur',
+                price: priceLabel, // <-- affichera le prix s'il est fourni par TomTom
                 total: totalPoints,
                 // Si l'opérateur ne transmet pas le statut en direct à TomTom, on l'indique proprement (null) ou on affiche totalPoints
                 available: availablePoints !== null ? availablePoints : totalPoints,
@@ -1022,6 +1024,10 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                                 ${station.alertActive ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold"><i class="fa-solid fa-bell"></i> Suivie</span>` : ''}
                             </div>
                             <p class="text-xs text-slate-500 font-medium mt-0.5">${station.operator} • <span class="text-navy-800 font-semibold">${station.distance.toFixed(1)} km</span></p>
+                            <p class="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 leading-snug">
+                                <i class="fa-solid fa-location-dot text-emerald-500/80 shrink-0"></i>
+                                <span class="truncate">${station.address || 'Adresse non renseignée'}</span>
+                            </p>
                         </div>
                         <span class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
                             ${statusText}
@@ -1079,6 +1085,10 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                             <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${isAvailable ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${statusText}</span>
                         </div>
                         <p class="font-bold text-navy-900 text-sm mb-1">${station.name}</p>
+                        <p class="text-[11px] text-slate-500 mb-2 flex items-center gap-1 leading-snug">
+                            <i class="fa-solid fa-location-dot text-emerald-500 shrink-0"></i>
+                            <span>${station.address || 'Adresse non renseignée'}</span>
+                        </p>
                         <p class="text-xs text-slate-600 mb-3">${station.power} kW • ${station.price} • ${station.distance.toFixed(1)} km</p>
                         ${!isAvailable ? `
                             <button onclick="toggleAlert('${station.id}')" class="w-full py-1.5 rounded-lg text-xs font-bold text-white ${station.alertActive ? 'bg-amber-500' : 'bg-navy-900'}">
