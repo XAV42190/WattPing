@@ -162,7 +162,7 @@
         </div>
     </header>
 
-    <!-- BANDEAU INFO API IRVE & SIMULATEUR -->
+    <!-- BANDEAU INFO API TOMTOM & SIMULATEUR -->
     <div class="bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-emerald-100">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 text-xs sm:text-sm text-navy-800">
@@ -362,12 +362,13 @@
         let selectedStationId = null;
         const stationMarkersMap = {}; // Permet d'ouvrir la popup du marqueur sélectionné
 
-        // Tableau de stations (alimenté dynamiquement par l'API IRVE data.gouv.fr)
+        // Tableau de stations (alimenté dynamiquement par l'API TomTom)
         let stations = [
             {
                 id: 'st-fallback-1',
                 name: 'Aire du Bourg — Saint-Sauves',
                 operator: 'ChargePoint Auvergne',
+                address: "Le Bourg, 63950 Saint-Sauves-d'Auvergne",
                 lat: 45.6085,
                 lng: 2.6910,
                 connectors: ['Type 2', 'CCS'],
@@ -375,6 +376,7 @@
                 price: '0,39 €/kWh',
                 available: 0,
                 total: 2,
+                hasLiveStatus: false,
                 alertActive: false
             }
         ];
@@ -413,134 +415,144 @@
                 return [];
             }
         }
+
         // 2. Récupération des bornes + disponibilité en temps réel via TomTom
-async function fetchRealStations(lat, lng, radiusKm = 25) {
-    const statusTextEl = document.getElementById('api-status-text');
-    const radiusMeters = radiusKm * 1000;
+        async function fetchRealStations(lat, lng, radiusKm = 25, isSilent = false) {
+            const statusTextEl = document.getElementById('api-status-text');
+            const radiusMeters = radiusKm * 1000;
 
-    if (!TOMTOM_API_KEY || TOMTOM_API_KEY === 'VOTRE_CLE_API_TOMTOM_ICI') {
-        if (statusTextEl) {
-            statusTextEl.innerHTML = `<strong>Clé manquante :</strong> Ajoutez votre clé TomTom dans le code.`;
-        }
-        showToast('Clé API requise', 'Remplacez VOTRE_CLE_API_TOMTOM_ICI par votre clé gratuite TomTom.', 'info');
-        return;
-    }
-
-    try {
-        if (statusTextEl) {
-            statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Chargement des bornes et disponibilités en direct...`;
-        }
-
-        // Étape A : Recherche des bornes de recharge autour de la position (Search API - catégorie 7309 = bornes EV)
-        const searchUrl = `https://api.tomtom.com/search/2/categorySearch/electric%20vehicle%20station.json?key=${TOMTOM_API_KEY}&lat=${lat}&lon=${lng}&radius=${radiusMeters}&limit=25&categorySet=7309`;
-        const searchRes = await fetch(searchUrl);
-        if (!searchRes.ok) throw new Error(`Erreur Search API (${searchRes.status})`);
-        const searchData = await searchRes.json();
-
-        if (!searchData.results || searchData.results.length === 0) {
-            if (statusTextEl) {
-                statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
+            if (!TOMTOM_API_KEY || TOMTOM_API_KEY === 'VOTRE_CLE_API_TOMTOM_ICI') {
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<strong>Clé manquante :</strong> Ajoutez votre clé TomTom dans le code.`;
+                }
+                if (!isSilent) {
+                    showToast('Clé API requise', 'Remplacez VOTRE_CLE_API_TOMTOM_ICI par votre clé gratuite TomTom.', 'info');
+                }
+                return;
             }
-            return;
-        }
 
-        const savedAlertIds = getSavedAlertIds();
-
-        // Étape B : Pour chaque borne qui possède un identifiant de disponibilité, on interroge son statut en temps réel
-        const loadedStations = await Promise.all(searchData.results.map(async (item, index) => {
-            const poi = item.poi || {};
-            const pos = item.position || { lat, lon: lng };
-            const id = item.id || `tt-${index}`;
-
-            // Extraction des connecteurs et de la puissance max
-            const connectorsList = (item.chargingPark && item.chargingPark.connectors) || [];
-            const connectorNames = new Set();
-            let maxPower = 22;
-            let totalPoints = 0;
-
-            connectorsList.forEach(c => {
-                if (c.connectorType) {
-                    if (c.connectorType.includes('IEC62196Type2Outlet') || c.connectorType.includes('Type2')) connectorNames.add('Type 2');
-                    else if (c.connectorType.includes('CCS')) connectorNames.add('CCS');
-                    else if (c.connectorType.includes('Chademo')) connectorNames.add('CHAdeMO');
-                    else connectorNames.add('Type 2');
+            try {
+                if (!isSilent && statusTextEl) {
+                    statusTextEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1 text-emerald-600"></i> Chargement des bornes et disponibilités en direct...`;
                 }
-                if (c.ratedPowerKW && c.ratedPowerKW > maxPower) {
-                    maxPower = Math.round(c.ratedPowerKW);
+
+                // Étape A : Recherche des bornes de recharge autour de la position (Search API - catégorie 7309 = bornes EV)
+                const searchUrl = `https://api.tomtom.com/search/2/categorySearch/electric%20vehicle%20station.json?key=${TOMTOM_API_KEY}&lat=${lat}&lon=${lng}&radius=${radiusMeters}&limit=25&categorySet=7309`;
+                const searchRes = await fetch(searchUrl);
+                if (!searchRes.ok) throw new Error(`Erreur Search API (${searchRes.status})`);
+                const searchData = await searchRes.json();
+
+                if (!searchData.results || searchData.results.length === 0) {
+                    if (statusTextEl) {
+                        statusTextEl.innerHTML = `<strong>Aucune borne trouvée</strong> dans un rayon de ${radiusKm} km.`;
+                    }
+                    return;
                 }
-                totalPoints += (c.connectorCount || 1);
-            });
 
-            if (connectorNames.size === 0) connectorNames.add('Type 2');
-            if (totalPoints === 0) totalPoints = 2;
+                const savedAlertIds = getSavedAlertIds();
 
-            // Disponibilité en temps réel (si l'ID de disponibilité est fourni par TomTom)
-            let availablePoints = null;
-            const availId = item.dataSources && item.dataSources.chargingAvailability && item.dataSources.chargingAvailability.id;
+                // Étape B : Pour chaque borne qui possède un identifiant de disponibilité, on interroge son statut en temps réel
+                const loadedStations = await Promise.all(searchData.results.map(async (item, index) => {
+                    const poi = item.poi || {};
+                    const pos = item.position || { lat, lon: lng };
+                    const id = item.id || `tt-${index}`;
 
-            if (availId) {
-                try {
-                    const availUrl = `https://api.tomtom.com/search/2/chargingAvailability.json?key=${TOMTOM_API_KEY}&chargingAvailability=${availId}`;
-                    const availRes = await fetch(availUrl);
-                    if (availRes.ok) {
-                        const availData = await availRes.json();
-                        let totalLive = 0;
-                        let availLive = 0;
-                        (availData.connectors || []).forEach(c => {
-                            totalLive += (c.total || 0);
-                            if (c.availability && c.availability.current) {
-                                availLive += (c.availability.current.available || 0);
+                    // Extraction des connecteurs et de la puissance max
+                    const connectorsList = (item.chargingPark && item.chargingPark.connectors) || [];
+                    const connectorNames = new Set();
+                    let maxPower = 22;
+                    let totalPoints = 0;
+
+                    connectorsList.forEach(c => {
+                        if (c.connectorType) {
+                            if (c.connectorType.includes('IEC62196Type2Outlet') || c.connectorType.includes('Type2')) connectorNames.add('Type 2');
+                            else if (c.connectorType.includes('CCS')) connectorNames.add('CCS');
+                            else if (c.connectorType.includes('Chademo')) connectorNames.add('CHAdeMO');
+                            else connectorNames.add('Type 2');
+                        }
+                        if (c.ratedPowerKW && c.ratedPowerKW > maxPower) {
+                            maxPower = Math.round(c.ratedPowerKW);
+                        }
+                        totalPoints += (c.connectorCount || 1);
+                    });
+
+                    if (connectorNames.size === 0) connectorNames.add('Type 2');
+                    if (totalPoints === 0) totalPoints = 2;
+
+                    // Disponibilité en temps réel (si l'ID de disponibilité est fourni par TomTom)
+                    let availablePoints = null;
+                    const availId = item.dataSources && item.dataSources.chargingAvailability && item.dataSources.chargingAvailability.id;
+
+                    if (availId) {
+                        try {
+                            const availUrl = `https://api.tomtom.com/search/2/chargingAvailability.json?key=${TOMTOM_API_KEY}&chargingAvailability=${availId}`;
+                            const availRes = await fetch(availUrl);
+                            if (availRes.ok) {
+                                const availData = await availRes.json();
+                                let totalLive = 0;
+                                let availLive = 0;
+                                (availData.connectors || []).forEach(c => {
+                                    totalLive += (c.total || 0);
+                                    if (c.availability && c.availability.current) {
+                                        availLive += (c.availability.current.available || 0);
+                                    }
+                                });
+                                if (totalLive > 0) {
+                                    totalPoints = totalLive;
+                                    availablePoints = availLive;
+                                }
                             }
-                        });
-                        if (totalLive > 0) {
-                            totalPoints = totalLive;
-                            availablePoints = availLive;
+                        } catch (e) {
+                            console.warn('Disponibilité indisponible pour', id);
                         }
                     }
-                } catch (e) {
-                    console.warn('Disponibilité indisponible pour', id);
+
+                    const fullAddress = (item.address && item.address.freeformAddress) || 'Adresse non renseignée';
+                    const priceLabel = (poi.price && poi.price.text) || (item.chargingPark && item.chargingPark.tariff) || 'Selon opérateur';
+
+                    return {
+                        id: id,
+                        availId: availId || null,
+                        name: poi.name || fullAddress || 'Borne de recharge',
+                        operator: (poi.brands && poi.brands[0] && poi.brands[0].name) || 'Opérateur local',
+                        address: fullAddress,
+                        lat: pos.lat,
+                        lng: pos.lon,
+                        connectors: Array.from(connectorNames),
+                        power: maxPower,
+                        price: priceLabel,
+                        total: totalPoints,
+                        available: availablePoints !== null ? availablePoints : totalPoints,
+                        hasLiveStatus: availablePoints !== null,
+                        alertActive: savedAlertIds.includes(id),
+                        isRealData: true
+                    };
+                }));
+
+                stations = loadedStations;
+                checkWatchedStationsForFreeSpots();
+
+                const liveCount = stations.filter(s => s.hasLiveStatus).length;
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<strong>TomTom Live :</strong> ${stations.length} bornes trouvées (${liveCount} avec statut en temps réel).`;
                 }
+
+                renderApp();
+                if (!isSilent) {
+                    showToast('Données en direct', `${stations.length} bornes chargées (${liveCount} suivies en temps réel).`, 'success');
+                }
+
+            } catch (error) {
+                console.error('Erreur API TomTom:', error);
+                if (statusTextEl) {
+                    statusTextEl.innerHTML = `<strong>Erreur TomTom :</strong> Vérifiez votre clé API ou votre connexion.`;
+                }
+                if (!isSilent) {
+                    showToast('Erreur API TomTom', 'Impossible de récupérer les bornes. Vérifiez votre clé API.', 'info');
+                }
+                renderApp();
             }
-            const fullAddress = (item.address && item.address.freeformAddress) || 'Adresse non renseignée';
-            const priceLabel = (poi.price && poi.price.text) || (item.chargingPark && item.chargingPark.tariff) || 'Selon opérateur';
-            return {
-                id: id,
-                name: poi.name || fullAddress || 'Borne de recharge',
-                operator: (poi.brands && poi.brands[0] && poi.brands[0].name) || 'Opérateur local',
-                address: fullAddress, // <-- NOUVEAU : adresse exacte fournie par TomTom
-                lat: pos.lat,
-                lng: pos.lon,
-                connectors: Array.from(connectorNames),
-                power: maxPower,
-                price: priceLabel, // <-- affichera le prix s'il est fourni par TomTom
-                total: totalPoints,
-                // Si l'opérateur ne transmet pas le statut en direct à TomTom, on l'indique proprement (null) ou on affiche totalPoints
-                available: availablePoints !== null ? availablePoints : totalPoints,
-                hasLiveStatus: availablePoints !== null,
-                alertActive: savedAlertIds.includes(id),
-                isRealData: true
-            };
-        }));
-
-        stations = loadedStations;
-
-        const liveCount = stations.filter(s => s.hasLiveStatus).length;
-        if (statusTextEl) {
-            statusTextEl.innerHTML = `<strong>TomTom Live :</strong> ${stations.length} bornes trouvées (${liveCount} avec statut en temps réel).`;
         }
-
-        renderApp();
-        showToast('Données en direct', `${stations.length} bornes chargées (${liveCount} suivies en temps réel).`, 'success');
-
-    } catch (error) {
-        console.error('Erreur API TomTom:', error);
-        if (statusTextEl) {
-            statusTextEl.innerHTML = `<strong>Erreur TomTom :</strong> Vérifiez votre clé API ou votre connexion.`;
-        }
-        showToast('Erreur API TomTom', 'Impossible de récupérer les bornes. Vérifiez votre clé API.', 'info');
-        renderApp();
-    }
-}
        
         function syncNotificationBellUI() {
             const icon = document.getElementById('notif-perm-icon');
@@ -862,6 +874,73 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
             renderApp();
         }
 
+        // --- SURVEILLANCE AUTOMATIQUE & DÉCLENCHEMENT D'ALERTE ---
+        const AUTO_REFRESH_MS = 60000; // Vérifie toutes les 60 secondes
+        let autoRefreshTimer = null;
+
+        function checkWatchedStationsForFreeSpots() {
+            let freedStation = null;
+
+            stations.forEach(station => {
+                if (!station.alertActive || !station.hasLiveStatus) return;
+
+                // Dès qu'au moins 1 place est libre sur une borne surveillée, on déclenche l'alerte
+                if (station.available > 0) {
+                    freedStation = station;
+                    station.alertActive = false; // Désactive automatiquement l'alerte
+                }
+            });
+
+            if (freedStation) {
+                saveAlertsToStorage();
+                playAlertSound();
+                triggerVibration();
+
+                showToast(
+                    'Place libérée !',
+                    `« ${freedStation.name} » (${freedStation.power} kW) a maintenant ${freedStation.available}/${freedStation.total} place libre.`,
+                    'alert',
+                    freedStation
+                );
+
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    const notifOptions = {
+                        body: `${freedStation.name} (${freedStation.power} kW) : ${freedStation.available}/${freedStation.total} place libre !`,
+                        icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
+                        vibrate: [300, 100, 300, 100, 500],
+                        requireInteraction: true,
+                        tag: 'wattping-free-' + freedStation.id,
+                        renotify: true
+                    };
+                    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+                        navigator.serviceWorker.ready.then(reg => {
+                            reg.showNotification('WattPing : Place libre !', notifOptions);
+                        }).catch(() => {
+                            new Notification('WattPing : Place libre !', notifOptions);
+                        });
+                    } else {
+                        new Notification('WattPing : Place libre !', notifOptions);
+                    }
+                }
+            }
+        }
+
+        function startAutoRefresh() {
+            if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+            autoRefreshTimer = setInterval(() => {
+                if (stations.some(s => s.alertActive)) {
+                    fetchRealStations(userPos.lat, userPos.lng, 25, true);
+                }
+            }, AUTO_REFRESH_MS);
+        }
+
+        // Rafraîchit immédiatement quand vous déverrouillez le téléphone ou revenez sur l'onglet
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && stations.some(s => s.alertActive)) {
+                fetchRealStations(userPos.lat, userPos.lng, 25, true);
+            }
+        });
+
         function focusStation(lat, lng, stationId = null) {
             if (stationId) {
                 selectedStationId = stationId;
@@ -920,7 +999,7 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                     icon: 'https://placehold.co/128x128/10b981/ffffff?text=EV',
                     vibrate: [300, 100, 300, 100, 500],
                     requireInteraction: true,
-                    tag: 'chargealert-free-' + target.id,
+                    tag: 'wattping-free-' + target.id,
                     renotify: true
                 };
                 if (navigator.serviceWorker && navigator.serviceWorker.ready) {
@@ -1048,7 +1127,7 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
                                 <span class="truncate">${station.address || 'Adresse non renseignée'}</span>
                             </p>
                         </div>
-                        <span class="shrink-0 px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
+                        <span class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-xl border text-xs font-bold ${badgeClass}">
                             ${statusText}
                         </span>
                     </div>
@@ -1182,6 +1261,7 @@ async function fetchRealStations(lat, lng, radiusKm = 25) {
             initPWA();
             initMap();
             requestGeolocation(true);
+            startAutoRefresh(); // Lance la vérification auto toutes les 60s
         };
 
         // --- GESTION PWA (Installation Android & iPhone) ---
